@@ -1,5 +1,27 @@
 # Project changelog
 
+## Unreleased
+
+- SQLite imports from SWORD modules work end to end: load jszip in ESM, inflate whole
+  compressed blocks, default a version's `dataLocation`, read v11n rules through the
+  import transaction (it deadlocked on single-connection SQLite), and fill the FTS
+  search index without `executeSqlSetOverride`.
+- Keep the chapter's part of each SWORD chapter intro, so headings and line groups that open
+  before verse 1 survive. Book-level content before the chapter start is left out (book titles
+  come from metadata), and chapter labels stay opt-in.
+- OSIS parsing: drop strongs of empty `<w>` elements, ignore empty `<hi/>`, open generated
+  paragraphs before milestone lines, and add a new paragraph next to the one it closes
+  instead of inside it.
+- Reject unknown versifications instead of reading them as KJV, and allow registering
+  custom ones, including JSword's JSON format (`VerseScheme` is exported).
+- Read 32-bit SWORD index values correctly (the highest byte was scaled by 2^20).
+- Add `importers/scripts/buildMobileDatabases.mts`. Verified by importing 15 local SWORD
+  modules: 9 (KJV, ChiUn, ChiUns, ESV_th, OSHB, THOT, SBLG_th and both ABP modules) match their
+  source verse for verse and every chapter loads; the other 6 fail identically with or without
+  these changes (single-testament modules, parser gaps, modules that need a key).
+- Add `yarn test:sword-osis`, `yarn test:sqlite-import` and `yarn test:node`; the SWORD
+  suite generates a synthetic module, so no licensed data is needed.
+
 ## 2.0.3 — 2026-11-18
 
 - Preserve version-numbered cross-reference endpoints before normalization, so
