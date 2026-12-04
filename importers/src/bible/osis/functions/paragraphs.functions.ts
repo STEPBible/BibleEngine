@@ -26,7 +26,12 @@ export const startNewParagraph = (context: ParserContext) => {
     if (stackHasParagraph(context, currentContainer)) {
         if (!context.autoGenMissingParagraphs)
             throw new OsisParseError('Cannot start new paragraph inside a paragraph', context);
-        else closeCurrentParagraph(context);
+        else {
+            closeCurrentParagraph(context);
+            // the closed paragraph was the current container: add the new one next to it,
+            // not inside it
+            currentContainer = getCurrentContainer(context);
+        }
     }
     const paragraph = createParagraph();
     currentContainer.contents.push(paragraph);
