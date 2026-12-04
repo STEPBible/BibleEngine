@@ -1589,7 +1589,12 @@ export class BibleEngine {
                         versionSubverseNum: globalState.currentVersionSubverse,
                     };
                     let firstStandardRefId: number | undefined;
-                    const normalisationRules = await this.getNormalisationRulesForRange(reference);
+                    // query through the import transaction: a single-connection SQLite dialect
+                    // would otherwise wait on itself here forever
+                    const normalisationRules = await this.getNormalisationRulesForRange(
+                        reference,
+                        db
+                    );
 
                     for (const rule of normalisationRules) {
                         if (!rule.tests || !isTestMatching(rule.tests, context)) continue;
@@ -2340,8 +2345,11 @@ export class BibleEngine {
         return normRange;
     }
 
-    private async getNormalisationRulesForRange(range: IBibleReferenceRangeVersion) {
-        return this.db
+    private async getNormalisationRulesForRange(
+        range: IBibleReferenceRangeVersion,
+        db: Kysely<DB> = this.db
+    ) {
+        return db
             .selectFrom('v11n_rule')
             .selectAll()
             .where(
