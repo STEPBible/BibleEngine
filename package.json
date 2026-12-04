@@ -10,7 +10,10 @@
         "buildAll": "yarn workspace @bible-engine/db-schema run build && yarn workspace @bible-engine/core run build && yarn workspace @bible-engine/importers run build && yarn workspace @bible-engine/server run generateApiClient && yarn workspace @bible-engine/server run build && yarn workspace @bible-engine/client run build",
         "genDbTypes": "yarn workspace @bible-engine/db-schema run genDbTypes",
         "test:references": "yarn workspace @bible-engine/db-schema build && yarn workspace @bible-engine/core build && yarn workspace @bible-engine/importers build && node --test importers/tests/references.test.mjs",
-        "test:cross-references": "yarn workspace @bible-engine/db-schema build && yarn workspace @bible-engine/core build && yarn workspace @bible-engine/importers build && node --test core/tests/cross-references.test.mjs"
+        "test:cross-references": "yarn workspace @bible-engine/db-schema build && yarn workspace @bible-engine/core build && yarn workspace @bible-engine/importers build && node --test core/tests/cross-references.test.mjs",
+        "test:sword-osis": "yarn workspace @bible-engine/db-schema build && yarn workspace @bible-engine/core build && yarn workspace @bible-engine/importers build && node --test importers/tests/sword.test.mjs importers/tests/osis.test.mjs",
+        "test:sqlite-import": "yarn workspace @bible-engine/db-schema build && yarn workspace @bible-engine/core build && yarn workspace @bible-engine/importers build && node --test core/tests/sqlite-import.test.mjs",
+        "test:node": "yarn workspace @bible-engine/db-schema build && yarn workspace @bible-engine/core build && yarn workspace @bible-engine/importers build && node --test importers/tests/*.test.mjs core/tests/*.test.mjs"
     },
     "dependencies": {
         "kysely": "^0.28.8",
