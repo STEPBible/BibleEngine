@@ -438,6 +438,15 @@ export class OsisImporter extends BibleEngineImporter {
             case OsisXmlNodeName.LINE:
             case OsisXmlNodeName.ROW: {
                 let currentContainer = getCurrentContainer(context);
+                // Milestone lines (`<l sID/>`) outside any `<lg>` can start before a paragraph
+                // does. Generate the paragraph now so it wraps the line: generated later, from the
+                // line's first text, it would sit inside the line and break closing the line.
+                if (
+                    context.autoGenMissingParagraphs &&
+                    !stackHasParagraph(context, currentContainer)
+                ) {
+                    currentContainer = startNewParagraph(context);
+                }
                 let lineNr =
                     currentContainer.type === 'group' && currentContainer.groupType === 'lineGroup'
                         ? currentContainer.contents.length + 1
