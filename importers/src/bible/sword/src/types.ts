@@ -21,6 +21,8 @@ export interface VerseMetadata {
 
 export interface ChapterPosition {
     bookStartPos: number;
+    /** compressed length of the block that starts at `bookStartPos` */
+    blockLength: number;
     booknum: number;
     length: number;
     startPos: number;

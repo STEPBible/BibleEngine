@@ -203,9 +203,12 @@ export default class ModuleIndex {
                     if (v === 0) {
                         chapterStartPos = startPos;
                         bookStartPos = 0;
+                        // `booknum` is the index of the compressed block in the .bzs file, whose
+                        // entries hold each block's compressed offset and compressed length.
+                        chapt.blockLength = 0;
                         if (booknum < inBookPositions.length) {
-                            // console.log('inBookPositions.startPos', inBookPositions[booknum].startPos, booknum, inBookPositions.length);
                             bookStartPos = inBookPositions[booknum]!.startPos;
+                            chapt.blockLength = inBookPositions[booknum]!.length;
                         }
                         chapt.startPos = chapterStartPos;
                         chapt.booknum = b;

@@ -18,12 +18,11 @@ export default class BlobReader {
             throw new Error(`can't find chapter ${chapter} in this module`);
         }
         // Assumption is that all verses must have same chapter
-        const { bookStartPos } = positions[chapter - 1]!;
-        const { startPos } = positions[chapter - 1]!;
-        const { length } = positions[chapter - 1]!;
-        const chapterStartPos = bookStartPos + startPos;
-        const chapterEndPos = chapterStartPos + length;
-        const blob = testamentBlob.slice(bookStartPos, chapterEndPos);
+        const { bookStartPos, blockLength, startPos } = positions[chapter - 1]!;
+        // `bookStartPos` and `blockLength` locate the compressed block, while `startPos` and the
+        // verse positions are offsets into the decompressed text, so the whole block has to be
+        // inflated before slicing out the chapter.
+        const blob = testamentBlob.slice(bookStartPos, bookStartPos + blockLength);
 
         const finalBlob = this.decompressBlob(blob);
         // console.log(Buffer.from(finalBlob).toString());
