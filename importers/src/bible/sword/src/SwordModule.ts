@@ -123,6 +123,24 @@ export default class SwordModule {
         return [...Object.keys(this.rawPosOT), ...Object.keys(this.rawPosNT)];
     }
 
+    /**
+     * The part of a chapter's intro that belongs to the chapter. Content before the module's own
+     * chapter start milestone is book-level (the book title, book and book group starts, table of
+     * contents metadata): the importer gets book titles from metadata, and an untyped book title
+     * outside any section can't be parsed. The milestones themselves are left out because
+     * getSingleXMLDocumentForBook writes its own wrapping elements (the matching end milestones
+     * in the verse text are tolerated), and chapter labels ("CHAPTER 2.") because the importer
+     * would turn each into a section heading; chapter labels are opt-in (`enableChapterLabels`).
+     */
+    static chapterHeadingXML(intro: string): string {
+        const chapterStarts = [...intro.matchAll(/<chapter\b[^>]*\bsID="[^"]*"[^>]*\/>/g)];
+        const lastStart = chapterStarts[chapterStarts.length - 1];
+        const heading = lastStart ? intro.slice(lastStart.index! + lastStart[0].length) : intro;
+        return heading
+            .replace(/<div\b(?=[^>]*\btype="book")(?=[^>]*\bsID=)[^>]*\/>/g, '')
+            .replace(/<title\b[^>]*\btype="chapter"[^>]*>[\s\S]*?<\/title>/g, '');
+    }
+
     public getSingleXMLDocumentForBook(osisId: string): string {
         const verseScheme = this.config.versification;
         const bookNum = VerseScheme.getBookNum(osisId, verseScheme);
@@ -138,7 +156,10 @@ export default class SwordModule {
                 (combinedXML: string, verseXML: string) => combinedXML + verseXML,
                 ''
             );
-            const chapterXML = `<chapter osisID="${osisId}.${chapterNum}">${combinedVersesXML}</chapter>\n`;
+            // The chapter heading SWORD stores before verse 1 opens what the chapter's verses close
+            // later: section headings, paragraphs, line groups. Dropping it left those unopened.
+            const introXML = SwordModule.chapterHeadingXML(chapter.intro || '');
+            const chapterXML = `<chapter osisID="${osisId}.${chapterNum}">${introXML}${combinedVersesXML}</chapter>\n`;
             combinedChapterXML += chapterXML;
         }
         const bookXML = `<div type="book" osisID="${osisId}">${combinedChapterXML}</div>\n`;
