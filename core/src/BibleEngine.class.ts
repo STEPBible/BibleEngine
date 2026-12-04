@@ -387,7 +387,9 @@ export class BibleEngine {
     async addVersion(version: IBibleVersion): Promise<IBibleVersionEntity> {
         return this.db
             .insertInto('bible_version')
-            .values(prepareVersionForDatabase(version))
+            // `dataLocation` is NOT NULL without a default. MySQL fills an omitted enum with its
+            // first value ('db'), but SQLite rejects the insert, so default it explicitly.
+            .values(prepareVersionForDatabase({ ...version, dataLocation: version.dataLocation || 'db' }))
             .executeTakeFirstOrThrow()
             .then((insertResult) => ({
                 ...version,
