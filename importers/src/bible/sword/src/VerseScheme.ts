@@ -32,6 +32,73 @@ versificationMgr.synodal = synodalJson;
 versificationMgr.synodalprot = synodalprotJson;
 versificationMgr.vulg = vulgJson;
 
+type Versification = {
+    ot: { name: string; abbrev: string; maxChapter: number }[];
+    nt: { name: string; abbrev: string; maxChapter: number }[];
+    osisToBookNum: Record<string, number>;
+    versesInChapter: number[][];
+};
+
+function hasVersification(v11n: string) {
+    return !!versificationMgr[v11n.toLowerCase()];
+}
+
+/** Adds a versification under `name` (matched case-insensitively against a module's conf). */
+function registerVersification(name: string, versification: Versification) {
+    versificationMgr[name.toLowerCase()] = versification;
+}
+
+/** Removes `// …` line comments outside JSON strings, so `//` inside a string survives. */
+function stripLineComments(text: string) {
+    let result = '';
+    let inString = false;
+    for (let index = 0; index < text.length; index++) {
+        const char = text[index]!;
+        if (inString) {
+            result += char;
+            if (char === '\\') result += text[++index] ?? '';
+            else if (char === '"') inString = false;
+        } else if (char === '"') {
+            inString = true;
+            result += char;
+        } else if (char === '/' && text[index + 1] === '/') {
+            while (index < text.length && text[index] !== '\n') index++;
+            result += '\n';
+        } else {
+            result += char;
+        }
+    }
+    return result;
+}
+
+/**
+ * Converts a versification in JSword's JSON format (as STEP ships custom ones, e.g. ESV_th):
+ * `otbooks`/`ntbooks` with `osis` and `chapmax`, plus a flat `vm` list of verse counts per
+ * chapter in book order. The file may contain `//` comments.
+ */
+function parseJswordVersification(text: string): { name: string; versification: Versification } {
+    const data = JSON.parse(stripLineComments(text));
+    const toBooks = (books: any[]) =>
+        books
+            .filter((book) => book.osis && book.chapmax > 0)
+            .map((book) => ({ name: book.name, abbrev: book.osis, maxChapter: book.chapmax }));
+    const ot = toBooks(data.otbooks);
+    const nt = toBooks(data.ntbooks);
+    const versesInChapter: number[][] = [];
+    let offset = 0;
+    for (const book of [...ot, ...nt]) {
+        versesInChapter.push(data.vm.slice(offset, offset + book.maxChapter));
+        offset += book.maxChapter;
+    }
+    if (offset !== data.vm.length) {
+        throw new Error(
+            `versification ${data.v11nName}: ${data.vm.length} chapter verse counts for ${offset} chapters`
+        );
+    }
+    const osisToBookNum = Object.fromEntries([...ot, ...nt].map((book, index) => [book.abbrev, index]));
+    return { name: data.v11nName, versification: { ot, nt, osisToBookNum, versesInChapter } };
+}
+
 function getBooksInOT(v11n = 'kjv') {
     if (v11n !== undefined && versificationMgr[v11n]) {
         return versificationMgr[v11n].ot.length;
@@ -113,6 +180,9 @@ function getBookNum(inOsis: string, v11n = 'kjv') {
 }
 
 export default {
+    hasVersification,
+    registerVersification,
+    parseJswordVersification,
     getAllBookFullNames,
     getAllBookOsisNames,
     getOTBookOsisNames,

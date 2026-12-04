@@ -7,4 +7,6 @@ import { SwordImporter } from './src/importer.js';
 
 import VerseMetadata from './src/VerseMetadata.js';
 
-export { ModuleIndex, SwordImporter, SwordModule, VerseMetadata };
+import VerseScheme from './src/VerseScheme.js';
+
+export { ModuleIndex, SwordImporter, SwordModule, VerseMetadata, VerseScheme };

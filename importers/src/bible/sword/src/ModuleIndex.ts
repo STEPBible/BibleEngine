@@ -38,6 +38,14 @@ export default class ModuleIndex {
         });
 
         const versification = config.versification;
+        // Unknown schemes used to fall back to KJV silently, which reads the module's verse
+        // index against the wrong verse counts and scrambles or drops verses.
+        if (versification && !VerseScheme.hasVersification(versification)) {
+            throw new Error(
+                `unknown versification "${versification}" in module ${config.moduleName}; ` +
+                    `register it with VerseScheme.registerVersification`
+            );
+        }
 
         const bookPosOT = this.getBookPositions(oldTestament.bookPositions);
         const rawPosOT = this.getChapterVersePositions(
