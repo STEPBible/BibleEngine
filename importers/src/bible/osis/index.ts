@@ -714,6 +714,10 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeName.HIGHLIGHT: {
+                // An empty `<hi/>` (the ESV_th module puts `<hi type="normal"/>` before notes) has
+                // nothing to emphasise; an empty group would hide the phrase a following note
+                // attaches to. Its closing event is skipped the same way.
+                if (tag.isSelfClosing) break;
                 const currentContainer = getCurrentContainer(context);
 
                 const groupEmphasis: IBibleContentGroup<'emphasis'> = {
@@ -1111,6 +1115,8 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeName.HIGHLIGHT: {
+                // an empty `<hi/>` opened no group (see the opening tag)
+                if (currentTag.isSelfClosing) break;
                 const emphasisGroup = context.contentContainerStack.pop();
                 validateGroup(emphasisGroup, 'emphasis', context);
                 break;
