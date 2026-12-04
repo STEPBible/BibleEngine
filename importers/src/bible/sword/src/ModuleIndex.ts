@@ -313,7 +313,7 @@ export default class ModuleIndex {
         if (buf.length !== 4) {
             isEnd = true;
         }
-        return [buf[3] * 0x100000 + buf[2] * 0x10000 + buf[1] * 0x100 + buf[0], isEnd];
+        return [buf[3] * 0x1000000 + buf[2] * 0x10000 + buf[1] * 0x100 + buf[0], isEnd];
     }
 
     getShortIntFromStream(inBuf: Uint8Array) {
