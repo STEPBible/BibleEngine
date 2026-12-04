@@ -1121,6 +1121,13 @@ export class OsisImporter extends BibleEngineImporter {
                 // is handled in parseTextNode
                 break;
             }
+            case OsisXmlNodeName.WORD: {
+                // An empty `<w lemma="..."></w>` (an original-language word with no counterpart in
+                // the translation) gets no text node, so nothing consumed its strongs. Drop them,
+                // as is already done for self-closing and whitespace-only word tags.
+                delete context.strongsBuffer;
+                break;
+            }
             case OsisXmlNodeName.CELL:
             case OsisXmlNodeName.DATE:
             case OsisXmlNodeName.DESCRIPTION:
@@ -1141,7 +1148,6 @@ export class OsisImporter extends BibleEngineImporter {
             case OsisXmlNodeName.TYPE:
             case OsisXmlNodeName.REVISION_DESC:
             case OsisXmlNodeName.VERSION_SCOPE:
-            case OsisXmlNodeName.WORD:
             case OsisXmlNodeName.WORD_SEGMENT:
             case OsisXmlNodeName.XML_ROOT: {
                 // currently ignored
