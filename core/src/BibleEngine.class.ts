@@ -2148,12 +2148,23 @@ export class BibleEngine {
                                 statement: 'INSERT INTO bible_search VALUES (?, ?, ?, ?, ?)',
                                 values: [verseText, version.uid, book.number, chapter, verse],
                             });
-                        } else if (this.dbType === 'mysql') {
+                        } else {
                             values.push([verseText, version.uid, book.number, chapter, verse]);
                         }
                     });
                 });
-                if (this.dbType === 'mysql') {
+                if (this.dbType === 'sqlite' && values.length) {
+                    // without an `executeSqlSetOverride` the rows are written here directly;
+                    // chunked to stay below SQLite's bound-parameter limit
+                    const rowsPerInsert = 100;
+                    for (let index = 0; index < values.length; index += rowsPerInsert) {
+                        const rows = values.slice(index, index + rowsPerInsert);
+                        await sql<void>`
+                            INSERT INTO bible_search
+                            VALUES ${sql.join(rows.map((row) => sql`(${sql.join(row)})`))}
+                        `.execute(db);
+                    }
+                } else if (this.dbType === 'mysql') {
                     await sql<void>`
                         INSERT INTO bible_search${sql.raw(
                             isCjkLanguage(version.language) ? '_cjk' : ''
