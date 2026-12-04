@@ -1,4 +1,6 @@
 import * as base64 from 'base64-js';
+// jszip 2.x is CommonJS; a static import keeps this working in the ESM build.
+import JSZip from 'jszip';
 import ModuleConfig from './ModuleConfig.js';
 import VerseScheme from './VerseScheme.js';
 
@@ -61,8 +63,7 @@ export default class ModuleIndex {
     }
 
     static fromNodeBuffer(buffer: Buffer): ModuleIndex {
-        const jSZip = require('jszip');
-        const zip = new jSZip(buffer);
+        const zip = new (JSZip as any)(buffer);
         const filenames = Object.keys(zip.files);
         const files: any = {};
         let moduleConfigFile: Uint8Array = new Uint8Array();
