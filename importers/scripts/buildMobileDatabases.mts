@@ -96,7 +96,9 @@ const TARGETS: Record<string, Target> = {
         title: '和合本 (简体字)',
         language: 'zh-Hans',
     }),
-    sparv1909: bibleTarget('sparv1909', 'spaRV1909_v3.db', esBookMetdata, {
+    // eBible.org's public-domain module (https://eBible.org/sword/zip/spaRV1909eb.zip). CrossWire's
+    // SpaRV1909 is enciphered, which the SWORD importer can't read.
+    sparv1909: bibleTarget('spaRV1909eb', 'spaRV1909_v3.db', esBookMetdata, {
         uid: 'RV1909',
         abbreviation: 'RV1909',
         title: 'Reina-Valera 1909',
