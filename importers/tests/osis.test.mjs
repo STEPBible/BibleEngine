@@ -90,3 +90,33 @@ test('a paragraph after a section heading is not nested in the generated one', a
         assert.ok(!ancestors.some((group) => group.groupType === 'paragraph'), 'paragraphs not nested');
     }
 });
+
+test('words written together are joined only with joinAdjacentWords', async () => {
+    const verse =
+        `<p><verse osisID="Gen.1.1"><w lemma="strong:H0001">pre</w><w lemma="strong:H0002">fix</w> ` +
+        `<w lemma="strong:H0003">alone</w>\n<w lemma="strong:H0004">end</w><w> mark</w>.</verse></p>`;
+    const spacing = async (options) =>
+        phrases(await parse(verse, options)).map((phrase) => [phrase.content, phrase.skipSpace]);
+
+    assert.deepEqual(await spacing({ joinAdjacentWords: true }), [
+        ['pre', 'after'],
+        ['fix', undefined],
+        ['alone', undefined],
+        ['end', undefined],
+        ['mark', undefined],
+        ['.', 'before'],
+    ]);
+    assert.equal((await spacing({}))[0][1], undefined);
+});
+
+test('two notes on the same words are both kept', async () => {
+    const contents = await parse(
+        `<p><verse osisID="Gen.1.1">In the beginning<note n="a" type="explanation">One.</note>` +
+            `<note n="b" type="explanation">Two.</note> God created.</verse></p>`
+    );
+    const beginning = phrases(contents).find((phrase) => phrase.content === 'In the beginning');
+    assert.deepEqual(
+        beginning.notes.map((note) => note.key),
+        ['a', 'b']
+    );
+});

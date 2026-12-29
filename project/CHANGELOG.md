@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add `thgnt` and `thot` targets (Greek New Testament, Hebrew Old Testament) to
+  `buildMobileDatabases.mts`, built from OSIS source. Verified verse for verse against it.
+- Add the opt-in `joinAdjacentWords` importer option: `<w>` elements with no whitespace between
+  them (Hebrew prefixes) get `skipSpace`.
+- OSIS parsing: keep every note on a phrase (a later one replaced the earlier), and set Greek
+  ano teleia and question mark against the preceding word.
 - SQLite imports from SWORD modules work end to end: load jszip in ESM, inflate whole
   compressed blocks, default a version's `dataLocation`, read v11n rules through the
   import transaction (it deadlocked on single-connection SQLite), and fill the FTS

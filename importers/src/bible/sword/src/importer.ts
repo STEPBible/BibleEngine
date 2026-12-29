@@ -36,6 +36,7 @@ export class SwordImporter extends BibleEngineImporter {
                 },
                 bookMeta: this.options.bookMeta || swordModule.getBookMetadata(),
                 autoGenMissingParagraphs: this.options.autoGenMissingParagraphs,
+                joinAdjacentWords: this.options.joinAdjacentWords,
             });
             await importer.run();
         } catch (error) {

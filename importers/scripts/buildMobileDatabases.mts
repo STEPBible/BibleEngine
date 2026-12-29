@@ -3,10 +3,14 @@
  * version plus a shared lexicon database.
  *
  * Usage (from the importers directory, after `yarn buildAll`):
- *   node scripts/buildMobileDatabases.mts [--v11n <file> ...] <swordZipDir> <outputDir> [targets...]
+ *   node scripts/buildMobileDatabases.mts [--v11n <file> ...] <sourceDir> <outputDir> [targets...]
  *
- * `swordZipDir` holds zipped SWORD modules (`<name>.zip` containing `mods.d/<name>.conf` and the
+ * `sourceDir` holds zipped SWORD modules (`<name>.zip` containing `mods.d/<name>.conf` and the
  * module's data directory). With no targets, every database is built.
+ *
+ * The `thgnt` and `thot` targets (STEP's Greek New Testament and Hebrew Old Testament) read OSIS
+ * source instead, as `THGNT.xml` and `THOT.xml` in `sourceDir`: STEP's THGNT module is locked, and
+ * the source has its latest corrections. They are only built by default when the file is there.
  *
  * `--v11n` registers a versification in JSword's JSON format for modules that use one the
  * importer doesn't ship. The `esv` target needs STEP's ESV_th versification, which a STEP
@@ -16,11 +20,12 @@
  * means no native addon has to be compiled.
  */
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Kysely, ParseJSONResultsPlugin, SqliteDialect, sql } from 'kysely';
 import {
     BeDatabaseCreator,
+    OsisImporter,
     StepLexiconImporter,
     SwordImporter,
     V11nImporter,
@@ -41,16 +46,18 @@ for (let index = 0; index < args.length; index++) {
         positional.push(args[index]!);
     }
 }
-const [swordZipDir, outputDir, ...requestedTargets] = positional;
-if (!swordZipDir || !outputDir) {
+const [sourceDir, outputDir, ...requestedTargets] = positional;
+if (!sourceDir || !outputDir) {
     console.error(
-        'usage: buildMobileDatabases.mts [--v11n <file> ...] <swordZipDir> <outputDir> [targets...]'
+        'usage: buildMobileDatabases.mts [--v11n <file> ...] <sourceDir> <outputDir> [targets...]'
     );
     process.exit(1);
 }
 
 type Target = {
     filename: string;
+    /** a source file that only some setups have */
+    source?: string;
     configure: (creator: BeDatabaseCreator) => void;
 };
 
@@ -64,7 +71,7 @@ const bibleTarget = (
     filename,
     configure: (creator) => {
         creator.addImporter(SwordImporter, {
-            sourcePath: join(resolve(swordZipDir), `${module}.zip`),
+            sourcePath: join(resolve(sourceDir), `${module}.zip`),
             bookMeta,
             versionMeta: { isPlaintext: false, hasStrongs: true, ...versionMeta },
             // SWORD modules usually mark paragraphs with milestones rather than containers.
@@ -75,7 +82,87 @@ const bibleTarget = (
     },
 });
 
+const osisTarget = (
+    file: string,
+    filename: string,
+    versionMeta: Record<string, unknown>,
+    prepare: (xml: string) => string = (xml) => xml,
+    extra: Record<string, unknown> = {}
+): Target => ({
+    filename,
+    source: join(resolve(sourceDir), file),
+    configure: (creator) => {
+        const xml = readFileSync(join(resolve(sourceDir), file), 'utf8').replace(/^\uFEFF/, '');
+        creator.addImporter(OsisImporter, {
+            sourceData: prepare(xml),
+            bookMeta: enBookMetadata,
+            versionMeta: { isPlaintext: false, hasStrongs: true, ...versionMeta },
+            autoGenMissingParagraphs: true,
+            ...extra,
+        });
+        creator.addImporter(V11nImporter);
+    },
+});
+
+/**
+ * THGNT's OSIS has empty placeholders for chapter and verse 0, which the importer rejects, and
+ * marks where paragraphs start with `<lb/>`, which it would read as line breaks. Its accents are
+ * normalized (NFC) from oxia to the tonos characters keyboards type, so that search finds them.
+ */
+function prepareThgnt(xml: string) {
+    return xml
+        .normalize('NFC')
+        .replace(/<chapter sID="\w+\.0"[^>]*>[\s\S]*?<\/chapter>/g, '')
+        .replace(/<verse sID="([\w.]+\.0)" osisID="[\w.]+"\/>\s*<verse eID="\1"\/>/g, '')
+        .replace(/(<chapter [^>]*>)([\s\S]*?)<\/chapter>/g, (_, start: string, body: string) => {
+            const paragraphs = `<p>${body.replaceAll('<lb/>', '</p><p>')}</p>`
+                // a verse can end after the mark for the next paragraph
+                .replace(/<p>(\s*<verse eID="[^"]+"\/>)/g, '$1<p>')
+                .replace(/<p>\s*<\/p>/g, '');
+            return `${start}${paragraphs}</chapter>`;
+        });
+}
+
+/**
+ * A note belongs to the text before it, so one that opens a verse (THOT's "English Ref=26.1")
+ * would land in the previous verse, or nowhere at the start of a chapter. Move it behind the
+ * verse's first written word, which may be several `<w>` elements written together.
+ */
+function prepareThot(xml: string) {
+    return xml.replace(
+        /(<verse sID="[^"]*"[^>]*\/>\s*)((?:<note\b(?:(?!<\/note>)[\s\S])*<\/note>\s*)+)((?:<w\b[^>]*>[^<]*<\/w>)+)/g,
+        '$1$3$2'
+    );
+}
+
 const TARGETS: Record<string, Target> = {
+    // Licensed to STEPBible ("Copyrighted; Permission to distribute granted to STEPBible").
+    thgnt: osisTarget(
+        'THGNT.xml',
+        'thgnt_v1.db',
+        {
+            uid: 'THGNT',
+            abbreviation: 'THGNT',
+            title: 'Tyndale House Greek New Testament',
+            language: 'grc',
+            copyrightShort: 'Tyndale House, Cambridge 2017',
+        },
+        prepareThgnt
+    ),
+    thot: osisTarget(
+        'THOT.xml',
+        'thot_v1.db',
+        {
+            uid: 'THOT',
+            abbreviation: 'THOT',
+            title: 'Translators Hebrew Old Testament',
+            language: 'hbo',
+            copyrightShort: 'STEP Bible (www.STEPBible.org), CC BY 4.0',
+        },
+        prepareThot,
+        // prefixes are tagged as words of their own, written onto the following word
+        { joinAdjacentWords: true }
+    ),
     kjv: bibleTarget('kjv', 'kjv_v3.db', enBookMetadata, {
         uid: 'KJV',
         abbreviation: 'KJV',
@@ -158,7 +245,11 @@ async function build(name: string, target: Target) {
 mkdirSync(outputDir, { recursive: true });
 const names = requestedTargets.length
     ? requestedTargets
-    : Object.keys(TARGETS).filter((name) => name !== 'esv' || VerseScheme.hasVersification('esv_th'));
+    : Object.keys(TARGETS).filter((name) => {
+          if (name === 'esv') return VerseScheme.hasVersification('esv_th');
+          const { source } = TARGETS[name]!;
+          return !source || existsSync(source);
+      });
 for (const name of names) {
     const target = TARGETS[name];
     if (!target) throw new Error(`unknown target "${name}"; known: ${Object.keys(TARGETS)}`);

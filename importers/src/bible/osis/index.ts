@@ -128,12 +128,19 @@ export class OsisImporter extends BibleEngineImporter {
                 if (encounteredError) {
                     return;
                 }
+                this.joinToPreviousWord(text, this.context);
                 this.parseTextNode(text, this.context);
+                // a word that ends in a space is complete, whatever comes next
+                if (/\s$/.test(text)) delete this.context.wordPhrase;
             };
             xmlStream.onopentag = (tag: any) => {
                 if (encounteredError) {
                     return;
                 }
+                const { joinableWord } = this.context;
+                delete this.context.joinableWord;
+                if (tag.name === OsisXmlNodeName.WORD) this.context.wordToJoin = joinableWord;
+                else delete this.context.wordToJoin;
                 this.parseOpeningTag(tag, this.context);
             };
             xmlStream.onclosetag = (tagName: OsisXmlNodeName) => {
@@ -141,6 +148,11 @@ export class OsisImporter extends BibleEngineImporter {
                     return;
                 }
                 this.parseClosingTag(tagName, this.context);
+                const { wordPhrase } = this.context;
+                delete this.context.wordPhrase;
+                if (tagName === OsisXmlNodeName.WORD) this.context.joinableWord = wordPhrase;
+                else delete this.context.joinableWord;
+                delete this.context.wordToJoin;
             };
             xmlStream.onerror = (error: any) => {
                 encounteredError = true;
@@ -164,6 +176,16 @@ export class OsisImporter extends BibleEngineImporter {
             encounteredError = true;
             throw error;
         }
+    }
+
+    /** Marks a word that the next one follows without any whitespace, see `joinAdjacentWords`. */
+    private joinToPreviousWord(nextText: string, context: ParserContext) {
+        const previous = context.wordToJoin;
+        delete context.wordToJoin;
+        delete context.joinableWord;
+        if (!previous || !this.options.joinAdjacentWords || /^\s/.test(nextText)) return;
+        previous.skipSpace =
+            previous.skipSpace === 'before' || previous.skipSpace === 'both' ? 'both' : 'after';
     }
 
     async saveContextToDatabase(context: ParserContext) {
@@ -532,7 +554,7 @@ export class OsisImporter extends BibleEngineImporter {
                         key: tag.attributes.n,
                         content,
                     };
-                    currentPhrase.notes = [note];
+                    currentPhrase.notes = [...(currentPhrase.notes || []), note];
                 }
                 context.contentContainerStack.push(content);
                 break;
@@ -1400,6 +1422,7 @@ export class OsisImporter extends BibleEngineImporter {
                 context.currentVerseJoinToVersionRef
             );
         }
+        if (currentTag?.name === OsisXmlNodeName.WORD) context.wordPhrase = phrase;
         currentContainer.contents.push(phrase);
     }
 

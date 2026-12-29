@@ -30,6 +30,10 @@ const PUNCTUATION_NO_SPACE_BEFORE = [
     ';',
     ')',
     ']',
+    // Greek: ano teleia (its own code point, or the middle dot it normalizes to) and question mark
+    '\u0387',
+    '\u00b7',
+    '\u037e',
     // non-german ending quotation marks (which can be used since the german starting quotation marks are at the bottom)
     '’',
     '”',

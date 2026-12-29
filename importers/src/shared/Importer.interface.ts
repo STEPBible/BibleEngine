@@ -10,6 +10,11 @@ export interface IImporterOptions {
     skip?: { crossRefs?: boolean; notes?: boolean; strongs?: boolean };
     autoGenMissingParagraphs?: boolean;
     autoGenChapterParagraphs?: boolean;
+    /** OSIS/SWORD: `<w>` elements with nothing between them are parts of one written word, such as
+     *  a Hebrew prefix and its noun, so the first one gets `skipSpace`. Off by default, because
+     *  some sources leave out the whitespace between words that are meant to be separate.
+     */
+    joinAdjacentWords?: boolean;
     /** this is an experimental feature which mostly fails when chapter labels are used parallel
      *  to sections. apart from that, especially when used in infinite scroll context, chapter
      *  labels don't really make sense. Enable this if your source file uses chapter labels instead
