@@ -185,6 +185,8 @@ export default class ModuleIndex {
             chapt: any = {},
             foundEmptyChapter = 0,
             chapters: any = {};
+        // End of the verse text read so far in each decompressed block.
+        const blockTextEnd: Record<number, number> = {};
 
         for (let b = booksStart; b < booksEnd; b++) {
             bookData = VerseScheme.getBook(b, inV11n);
@@ -208,30 +210,42 @@ export default class ModuleIndex {
 
                     length = this.getShortIntFromStream(inBuf)[0];
                     // console.log('startPos, length', startPos, length);
-                    if (v === 0) {
+                    // `booknum` is the index of the compressed block in the .bzs file, whose
+                    // entries hold each block's compressed offset and compressed length.
+                    const block = inBookPositions[booknum];
+                    // The chapter is located by its first verse that has text: the index entry of
+                    // an empty verse points nowhere.
+                    if (v === 0 || (length !== 0 && !chapt.hasText)) {
                         chapterStartPos = startPos;
-                        bookStartPos = 0;
-                        // `booknum` is the index of the compressed block in the .bzs file, whose
-                        // entries hold each block's compressed offset and compressed length.
-                        chapt.blockLength = 0;
-                        if (booknum < inBookPositions.length) {
-                            bookStartPos = inBookPositions[booknum]!.startPos;
-                            chapt.blockLength = inBookPositions[booknum]!.length;
-                        }
+                        bookStartPos = block?.startPos ?? 0;
+                        chapt.blockLength = block?.length ?? 0;
                         chapt.startPos = chapterStartPos;
+                        chapt.introStartPos = blockTextEnd[booknum] ?? 0;
                         chapt.booknum = b;
                         // chapt['bookRelativeChapterNum'] = c;
                         chapt.bookStartPos = bookStartPos;
                     }
-                    if (booknum === 0 && startPos === 0 && length === 0) {
+                    if (length === 0) {
                         chapt.verses.push({ startPos: 0, length: 0 });
                     } else {
-                        chapt.verses.push({ startPos: startPos - chapterStartPos, length });
+                        chapt.hasText = true;
+                        // A chapter can continue in the next block, so each verse has its own.
+                        chapt.verses.push({
+                            startPos: startPos - chapterStartPos,
+                            length,
+                            blockStartPos: block?.startPos ?? 0,
+                            blockLength: block?.length ?? 0,
+                        });
+                        blockTextEnd[booknum] = Math.max(
+                            blockTextEnd[booknum] ?? 0,
+                            startPos + length
+                        );
                     }
                 } // end verse
                 // console.log('LENGTH:', lastNonZeroStartPos, chapterStartPos, length, c, chapt, chapters);
                 chapterLength = lastNonZeroStartPos - chapterStartPos + length;
                 chapt.length = chapterLength;
+                delete chapt.hasText;
                 chapters[bookData.abbrev].push(chapt);
                 if (isNaN(chapterLength) || chapterLength === 0) {
                     foundEmptyChapter++;

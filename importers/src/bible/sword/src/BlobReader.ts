@@ -18,35 +18,49 @@ export default class BlobReader {
             throw new Error(`can't find chapter ${chapter} in this module`);
         }
         // Assumption is that all verses must have same chapter
-        const { bookStartPos, blockLength, startPos } = positions[chapter - 1]!;
-        // `bookStartPos` and `blockLength` locate the compressed block, while `startPos` and the
-        // verse positions are offsets into the decompressed text, so the whole block has to be
-        // inflated before slicing out the chapter.
-        const blob = testamentBlob.slice(bookStartPos, bookStartPos + blockLength);
+        const position = positions[chapter - 1]!;
+        // Block positions locate compressed data, while `startPos` and the verse positions are
+        // offsets into the decompressed text, so a whole block has to be inflated before slicing.
+        const blocks = new Map<number, Uint8Array>();
+        const getBlock = (blockStartPos: number, blockLength: number) => {
+            let block = blocks.get(blockStartPos);
+            if (!block) {
+                block = this.decompressBlob(
+                    testamentBlob.slice(blockStartPos, blockStartPos + blockLength)
+                );
+                blocks.set(blockStartPos, block);
+            }
+            return block;
+        };
 
-        const finalBlob = this.decompressBlob(blob);
-        // console.log(Buffer.from(finalBlob).toString());
-
-        const introText: string = this.getChapterIntro(
-            finalBlob,
-            startPos,
-            positions,
-            chapter,
-            encoding
-        );
+        const introText =
+            position.introStartPos < position.startPos
+                ? this.blobToString(
+                      getBlock(position.bookStartPos, position.blockLength).slice(
+                          position.introStartPos,
+                          position.startPos
+                      ),
+                      encoding
+                  )
+                : '';
         const renderedVerses: types.VerseXML[] = [];
 
         // Extract XML from each verse
         verses.forEach((verse: types.VerseMetadata) => {
-            const verseXML: string = this.getXMLforVerse(
-                verse,
-                startPos,
-                positions,
-                typeof finalBlob === 'string'
-                    ? Uint8Array.from(finalBlob, (c) => c.charCodeAt(0))
-                    : finalBlob,
-                encoding
-            );
+            const versePosition = position.verses[verse.verse - 1];
+            // A verse without text has no block.
+            const verseXML = versePosition?.length
+                ? this.getXMLforVerse(
+                      verse,
+                      position.startPos,
+                      positions,
+                      getBlock(
+                          versePosition.blockStartPos ?? position.bookStartPos,
+                          versePosition.blockLength ?? position.blockLength
+                      ),
+                      encoding
+                  )
+                : '';
             renderedVerses.push({ text: verseXML, verse: verse.verse });
         });
 
@@ -77,30 +91,11 @@ export default class BlobReader {
         return this.blobToString(blob.slice(verseStart, verseEnd), encoding);
     }
 
-    static getChapterIntro(
-        blob: any,
-        startPos: number,
-        positions: types.ChapterPosition[],
-        chapter: number,
-        encoding: BufferEncoding
-    ) {
-        let verseStart = 0;
-        const verseEnd = startPos;
-        if (chapter !== 1) {
-            if (!positions[chapter - 2])
-                throw new Error(`missing chapter positions for chapter ${chapter - 2}`);
-            verseStart = positions[chapter - 2]!.startPos + positions[chapter - 2]!.length;
-        }
-        const introBlob = blob.slice(verseStart, verseEnd);
-        const introText = this.blobToString(introBlob, encoding);
-        return introText;
-    }
-
     static blobToString(blob: Uint8Array, encoding: BufferEncoding) {
         return Buffer.from(blob).toString(encoding);
     }
 
-    static decompressBlob(blob: Uint8Array) {
+    static decompressBlob(blob: Uint8Array): Uint8Array {
         const inflator = new Inflate();
         const array = new Uint8Array(blob);
         inflator.push(array, true);
@@ -110,7 +105,7 @@ export default class BlobReader {
         if (!inflator.result) {
             throw new Error(`pako failed to decompress blob, invalid result`);
         }
-        const decompressedBlob = inflator.result;
+        const decompressedBlob = inflator.result as Uint8Array;
         return decompressedBlob;
     }
 }
