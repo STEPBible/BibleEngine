@@ -1,5 +1,13 @@
 # Project changelog
 
+## Unreleased
+
+- Import into SQLite without special setup: default a version's `dataLocation` to `db`,
+  read v11n rules through the import transaction (it deadlocked on single-connection
+  SQLite), and fill the FTS search index without `executeSqlSetOverride`. Callers that
+  filled `bible_search` themselves to work around the empty index should stop doing so.
+- Add `yarn test:sqlite-import`, a synthetic in-memory regression for the above.
+
 ## 2.0.3 — 2026-11-18
 
 - Preserve version-numbered cross-reference endpoints before normalization, so

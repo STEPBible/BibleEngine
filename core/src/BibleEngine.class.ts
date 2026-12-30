@@ -387,7 +387,9 @@ export class BibleEngine {
     async addVersion(version: IBibleVersion): Promise<IBibleVersionEntity> {
         return this.db
             .insertInto('bible_version')
-            .values(prepareVersionForDatabase(version))
+            // `dataLocation` is NOT NULL without a default. MySQL fills an omitted enum with its
+            // first value ('db'), but SQLite rejects the insert, so default it explicitly.
+            .values(prepareVersionForDatabase({ ...version, dataLocation: version.dataLocation || 'db' }))
             .executeTakeFirstOrThrow()
             .then((insertResult) => ({
                 ...version,
@@ -1587,7 +1589,12 @@ export class BibleEngine {
                         versionSubverseNum: globalState.currentVersionSubverse,
                     };
                     let firstStandardRefId: number | undefined;
-                    const normalisationRules = await this.getNormalisationRulesForRange(reference);
+                    // query through the import transaction: a single-connection SQLite dialect
+                    // would otherwise wait on itself here forever
+                    const normalisationRules = await this.getNormalisationRulesForRange(
+                        reference,
+                        db
+                    );
 
                     for (const rule of normalisationRules) {
                         if (!rule.tests || !isTestMatching(rule.tests, context)) continue;
@@ -2141,12 +2148,23 @@ export class BibleEngine {
                                 statement: 'INSERT INTO bible_search VALUES (?, ?, ?, ?, ?)',
                                 values: [verseText, version.uid, book.number, chapter, verse],
                             });
-                        } else if (this.dbType === 'mysql') {
+                        } else {
                             values.push([verseText, version.uid, book.number, chapter, verse]);
                         }
                     });
                 });
-                if (this.dbType === 'mysql') {
+                if (this.dbType === 'sqlite' && values.length) {
+                    // without an `executeSqlSetOverride` the rows are written here directly;
+                    // chunked to stay below SQLite's bound-parameter limit
+                    const rowsPerInsert = 100;
+                    for (let index = 0; index < values.length; index += rowsPerInsert) {
+                        const rows = values.slice(index, index + rowsPerInsert);
+                        await sql<void>`
+                            INSERT INTO bible_search
+                            VALUES ${sql.join(rows.map((row) => sql`(${sql.join(row)})`))}
+                        `.execute(db);
+                    }
+                } else if (this.dbType === 'mysql') {
                     await sql<void>`
                         INSERT INTO bible_search${sql.raw(
                             isCjkLanguage(version.language) ? '_cjk' : ''
@@ -2338,8 +2356,11 @@ export class BibleEngine {
         return normRange;
     }
 
-    private async getNormalisationRulesForRange(range: IBibleReferenceRangeVersion) {
-        return this.db
+    private async getNormalisationRulesForRange(
+        range: IBibleReferenceRangeVersion,
+        db: Kysely<DB> = this.db
+    ) {
+        return db
             .selectFrom('v11n_rule')
             .selectAll()
             .where(
