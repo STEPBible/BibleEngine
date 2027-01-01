@@ -187,3 +187,51 @@ test('a phrase number that does not fit is refused, not written into the other d
     assert.equal(generatePhraseId({ ...reference, phraseNum: 99 }), 20030010100199);
     assert.throws(() => generatePhraseId({ ...reference, phraseNum: 100 }), /phrase number 100/);
 });
+
+test('an apocryphal book that lacks its first chapters is read whole, with its titles', async () => {
+    const db = createTestDb();
+    try {
+        const migration = await new Migrator({ db, provider: beMigrationProvider }).migrateToLatest();
+        assert.ifError(migration.error);
+        const engine = new BibleEngine(db, { dbType: 'sqlite' });
+        const version = await engine.addVersion({ ...versionInput, dataLocation: 'db' });
+        const phrase = (content, chapter, verse, subverse = 1) => ({
+            type: 'phrase',
+            content,
+            versionChapterNum: chapter,
+            versionVerseNum: verse,
+            versionSubverseNum: subverse,
+        });
+        await engine.addBookWithContent(version, {
+            book: { osisId: 'AddEsth', abbreviation: 'AddEsth', title: 'Esther (Greek)', number: 1, type: 'ot' },
+            contents: [
+                {
+                    type: 'group',
+                    groupType: 'paragraph',
+                    contents: [
+                        phrase('Then Mardocheus said.', 10, 4),
+                        phrase('For I remember.', 10, 5),
+                        phrase('A title.', 11, 1, 0),
+                        phrase('In the fourth year.', 11, 1),
+                        phrase('In the second year.', 11, 2),
+                    ],
+                },
+            ],
+        });
+        const book = await db.selectFrom('bible_book').selectAll().executeTakeFirst();
+        assert.equal(book.chaptersCount, '0,0,0,0,0,0,0,0,0,5,2');
+
+        const read = async (versionChapterNum) => {
+            const { content, contextRanges } = await engine.getFullDataForReferenceRange(
+                { versionUid: 'SYN', bookOsisId: 'AddEsth', versionChapterNum },
+                true
+            );
+            const flat = (items) => items.flatMap((item) => (item.contents ? flat(item.contents) : [item.content]));
+            return [flat(content.contents), contextRanges.versionChapter.nextRange?.versionChapterNum];
+        };
+        assert.deepEqual(await read(10), [['Then Mardocheus said.', 'For I remember.'], 11]);
+        assert.deepEqual(await read(11), [['A title.', 'In the fourth year.', 'In the second year.'], undefined]);
+    } finally {
+        await db.destroy();
+    }
+});

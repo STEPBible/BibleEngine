@@ -1,3 +1,4 @@
+import { getStandardOsisId } from '../../../shared/helpers.functions.js';
 import { ImporterBookMetadata } from '../../../shared/Importer.interface.js';
 import BlobReader from './BlobReader.js';
 import ModuleConfig from './ModuleConfig.js';
@@ -108,9 +109,10 @@ export default class SwordModule {
             if (!title) {
                 throw new Error(`no matching full book name found for OSIS ID: ${osisId}`);
             }
-            map.set(osisId, {
+            const standardOsisId = getStandardOsisId(osisId);
+            map.set(standardOsisId, {
                 title,
-                abbreviation: osisId,
+                abbreviation: standardOsisId,
                 number: index,
             });
         });
@@ -141,6 +143,49 @@ export default class SwordModule {
             .replace(/<title\b[^>]*\btype="chapter"[^>]*>[\s\S]*?<\/title>/g, '');
     }
 
+    /**
+     * Modules mark what crosses a verse with milestones, except for some lists. As each verse is
+     * wrapped in an element here, those lists need milestones as well.
+     */
+    static splitListsAtVerses(bookXML: string): string {
+        let count = 0;
+        const verses = bookXML.split(/(?=<\/?verse\b)/);
+        const open: { name: string; verse: number; tag: number }[] = [];
+        const tags = verses.map((verse) => verse.split(/(<\/?(?:list|item)\b[^>]*>)/));
+        tags.forEach((parts, verse) => {
+            parts.forEach((part, tag) => {
+                const name = part.match(/^<\/?(list|item)\b/)?.[1];
+                if (!name || part.endsWith('/>')) return;
+                if (!part.startsWith('</')) {
+                    open.push({ name, verse, tag });
+                    return;
+                }
+                const start = open.pop();
+                if (!start || start.name !== name || start.verse === verse) return;
+                const id = `${name}-${++count}`;
+                const startParts = tags[start.verse]!;
+                startParts[start.tag] = startParts[start.tag]!.replace(/>$/, ` sID="${id}"/>`);
+                parts[tag] = `<${name} eID="${id}"/>`;
+            });
+        });
+        return tags.map((parts) => parts.join('')).join('');
+    }
+
+    /**
+     * Verses that are joined in the source (e.g. 15-16) share one entry in the module, so the second
+     * one repeats the milestones of the first: an element that has ended can't end again.
+     */
+    static dropRepeatedEnds(bookXML: string): string {
+        const ended = new Set<string>();
+        return bookXML.replace(/<(\w+)\b[^>]*\b([se])ID="([^"]+)"[^>]*\/>/g, (tag, name, type, id) => {
+            const key = `${name} ${id}`;
+            if (type === 's') ended.delete(key);
+            else if (ended.has(key)) return '';
+            else ended.add(key);
+            return tag;
+        });
+    }
+
     public getSingleXMLDocumentForBook(osisId: string): string {
         const verseScheme = this.config.versification;
         const bookNum = VerseScheme.getBookNum(osisId, verseScheme);
@@ -163,7 +208,7 @@ export default class SwordModule {
             combinedChapterXML += chapterXML;
         }
         const bookXML = `<div type="book" osisID="${osisId}">${combinedChapterXML}</div>\n`;
-        return bookXML;
+        return SwordModule.dropRepeatedEnds(SwordModule.splitListsAtVerses(bookXML));
     }
 
     public getSingleXMLDocumentForVersion(): string {

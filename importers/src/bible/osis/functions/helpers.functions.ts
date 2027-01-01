@@ -1,3 +1,4 @@
+import { getStandardOsisId } from '../../../shared/helpers.functions.js';
 import { IBibleContent, IBibleReferenceRange } from '@bible-engine/core';
 import { OsisXmlNodeName, OsisXmlNodeType } from '../../../shared/osisTypes.js';
 import { ParserContext } from '../entities/ParserContext.js';
@@ -5,7 +6,7 @@ import { OsisParseError } from '../errors/OsisParseError.js';
 
 export function getParsedBookChapterVerseRef(osisRef: string): IBibleReferenceRange {
     const firstVerse = osisRef.split('-')[0]!.split('.');
-    const bookOsisId = firstVerse[0]!;
+    const bookOsisId = getStandardOsisId(firstVerse[0]!);
     const versionChapterNum = Number(firstVerse[1]);
     const range: IBibleReferenceRange = {
         bookOsisId,

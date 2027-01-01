@@ -250,15 +250,16 @@ export class BibleEngine {
         let chaptersCount = bookInput.book.chaptersCount;
         if (!inputHasNormalizedNumbering || !chaptersCount || !chaptersCount.length || this.fts) {
             textData = convertBibleInputToBookPlaintext(bookInput.contents);
-            chaptersCount = [];
-            for (const verses of textData.values()) {
+            // a book can lack chapters, e.g. when it starts with the tenth one
+            chaptersCount = new Array<number>(Math.max(0, ...textData.keys())).fill(0);
+            for (const [chapterNum, verses] of textData) {
                 // we need to fetch the actual key of the last verse (which is the last verse number)
                 // not only the length of the array, since there might be skipped verses in versions
                 // however `chaptersCount` needs to contain the last verse number not number of
                 // unskipped verses within a chapter
                 // there are occurences of verses in the wrong order in source files so we need to
                 // specifically look for the max key in `verses`
-                chaptersCount.push(verses.size ? Math.max(...verses.keys()) : 0);
+                chaptersCount[chapterNum - 1] = verses.size ? Math.max(...verses.keys()) : 0;
             }
         }
 
@@ -2253,6 +2254,8 @@ export class BibleEngine {
             }
             if (!range.versionVerseNum) {
                 range.versionVerseNum = 1;
+                // a canonical title before the first verse belongs to the chapter
+                range.versionSubverseNum = 0;
                 range.versionVerseEndNum = range.versionChapterEndNum
                     ? book.chaptersCount[range.versionChapterEndNum - 1]
                     : book.chaptersCount[range.versionChapterNum - 1];

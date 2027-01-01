@@ -48,6 +48,31 @@ function registerVersification(name: string, versification: Versification) {
     versificationMgr[name.toLowerCase()] = versification;
 }
 
+/** Whether two versifications number the same books, in the same order, in the same way. */
+function isSameNumbering(a: Versification, b: Versification) {
+    const numbering = ({ ot, nt, versesInChapter }: Versification) =>
+        JSON.stringify([
+            [ot, nt].map((books) => books.map((book) => [book.abbrev, book.maxChapter])),
+            versesInChapter,
+        ]);
+    return numbering(a) === numbering(b);
+}
+
+/**
+ * Registers the versification a module brings along, and returns the name to read the module with.
+ * When another numbering has the same name (e.g. a STEP module's own order of the KJVA books), the
+ * module's one gets a name of its own, so that other modules are still read with the former.
+ */
+function registerModuleVersification(name: string, text: string, moduleName: string) {
+    const { versification } = parseJswordVersification(text);
+    const key = name.toLowerCase();
+    const existing = versificationMgr[key];
+    if (existing && isSameNumbering(existing, versification)) return key;
+    const ownKey = existing ? `${key}@${moduleName.toLowerCase()}` : key;
+    versificationMgr[ownKey] = versification;
+    return ownKey;
+}
+
 /** Removes `// …` line comments outside JSON strings, so `//` inside a string survives. */
 function stripLineComments(text: string) {
     let result = '';
@@ -182,6 +207,7 @@ function getBookNum(inOsis: string, v11n = 'kjv') {
 export default {
     hasVersification,
     registerVersification,
+    registerModuleVersification,
     parseJswordVersification,
     getAllBookFullNames,
     getAllBookOsisNames,

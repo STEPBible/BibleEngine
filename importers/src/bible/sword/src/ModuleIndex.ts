@@ -37,6 +37,19 @@ export default class ModuleIndex {
             }
         });
 
+        // STEP modules bring their custom versification along. It is the one the module was built
+        // with, even if its name is also that of a standard one.
+        const ownVersification = Object.entries(files).find(
+            ([name]) => name.toLowerCase() === `step/versification/${config.versification}.json`
+        );
+        if (ownVersification) {
+            config.versification = VerseScheme.registerModuleVersification(
+                config.versification,
+                Buffer.from(ownVersification[1]).toString('utf8'),
+                config.moduleName
+            );
+        }
+
         const versification = config.versification;
         // Unknown schemes used to fall back to KJV silently, which reads the module's verse
         // index against the wrong verse counts and scrambles or drops verses.

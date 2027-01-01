@@ -1,4 +1,5 @@
 import {
+    AP_BOOKS,
     BibleReferenceParsedEntity,
     BibleReferenceParser,
     BOOK_DATA,
@@ -165,12 +166,31 @@ export const getImporterBookMetadata = (lang: string): ImporterBookMetadata => {
     return importerBookMetadata;
 };
 
+// Other OSIS ids for books that BibleEngine has: SWORD has the whole Greek Esther as `EsthGr`, the
+// reference parser as `GkEsth`; both number its chapters like the Additions.
+const OSIS_ID_ALIASES: Record<string, string> = {
+    EsthGr: 'AddEsth',
+    GkEsth: 'AddEsth',
+    AddPs: 'Ps151',
+};
+
+/** The id BibleEngine uses for a book that a source may name differently. */
+export const getStandardOsisId = (osisId: string) => OSIS_ID_ALIASES[osisId] || osisId;
+
+export const isApocryphalBook = (osisId: string) => AP_BOOKS.includes(getStandardOsisId(osisId));
+
+/** The id the reference parser uses for a book. */
+const getReferenceParserOsisId = (osisId: string) => {
+    const standardOsisId = getStandardOsisId(osisId);
+    return standardOsisId === 'AddEsth' ? 'GkEsth' : standardOsisId;
+};
+
 export const getBibleReferenceFromParsedReference = (
     ref: BibleReferenceParsedEntity,
     versionUid: string
 ) => {
     const bibleReference: IBibleReferenceRangeQuery = {
-        bookOsisId: ref.start.b,
+        bookOsisId: getStandardOsisId(ref.start.b),
         versionUid: versionUid,
         versionChapterNum: ref.start.c,
     };
@@ -191,12 +211,17 @@ export const getBibleReferenceFromParsedReference = (
         if (ref.start.v !== ref.end.v || ref.start.c !== ref.end.c) {
             bibleReference.versionVerseEndNum =
                 ref.end.v === 999
-                    ? getNormalizedVerseCount(ref.start.b, ref.end.c || ref.start.c)
+                    ? getNormalizedVerseCount(bibleReference.bookOsisId, ref.end.c || ref.start.c)
                     : ref.end.v;
         }
     }
     if (ref.start.c !== ref.end.c) {
         bibleReference.versionChapterEndNum = ref.end.c;
+    }
+    // the parser has Psalm 151 as a chapter of the Psalms, BibleEngine as a book
+    if (ref.start.b === 'Ps' && ref.start.c === 151) {
+        bibleReference.bookOsisId = 'Ps151';
+        bibleReference.versionChapterNum = 1;
     }
     return bibleReference;
 };
@@ -301,8 +326,8 @@ export const getReferencesFromText = (
     const contextOsisString = !context
         ? ''
         : context.chapterNum
-        ? `${context.bookOsisId} ${context.chapterNum}`
-        : context.bookOsisId;
+        ? `${getReferenceParserOsisId(context.bookOsisId)} ${context.chapterNum}`
+        : getReferenceParserOsisId(context.bookOsisId);
 
     //  BCV parser does only detect local refs at the beginning of the string. This additional
     //  regex can be provided to help the parser find all of them
@@ -464,7 +489,10 @@ export function getAbbreviationWithoutDot(abbreviation: string) {
 export function getBibleReferenceParserCustomBooks(bookMeta: ImporterBookMetadata) {
     const exact: { osis: string[]; regexp: RegExp }[] = [];
     const compatible: { osis: string[]; regexp: RegExp; insert_at: 'end' }[] = [];
-    for (const [osisId, book] of bookMeta) {
+    for (const [bookOsisId, book] of bookMeta) {
+        const osisId = getReferenceParserOsisId(bookOsisId);
+        // the parser doesn't take this book, it reads "Psalm 151" by itself
+        if (osisId === 'Ps151') continue;
         const abbreviation = getAbbreviationWithoutDot(book.abbreviation);
         // Single-character abbreviations are too ambiguous for BCV (see upstream
         // issue #70). Titles remain supported even when the abbreviation is omitted.

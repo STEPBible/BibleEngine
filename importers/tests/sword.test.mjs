@@ -36,7 +36,7 @@ VerseScheme.registerVersification(tiny.name, tiny.versification);
  * compressed block holding every chapter's intro followed by its verses, as SWORD stores them,
  * unless a chapter's `newBlockAt` names a verse from which the book continues in another block.
  */
-async function buildModule(v11n, books, { name = 'Synthetic', confVersification = v11n } = {}) {
+async function buildModule(v11n, books, { name = 'Synthetic', confVersification = v11n, ownVersification } = {}) {
     const bookCount = VerseScheme.getBooksInOT(v11n) + VerseScheme.getBooksInNT(v11n);
     const testaments = { ot: { blocks: [], index: [] }, nt: { blocks: [], index: [] } };
     const entry = (block = 0, offset = 0, size = 0) => {
@@ -94,6 +94,8 @@ async function buildModule(v11n, books, { name = 'Synthetic', confVersification 
         zip.file(`${dataPath}${key}.bzv`, Buffer.concat(testament.index));
         zip.file(`${dataPath}${key}.bzz`, Buffer.concat(compressed));
     }
+    if (ownVersification)
+        zip.file(`step/versification/${confVersification}.json`, ownVersification);
     zip.file(
         `mods.d/${name.toLowerCase()}.conf`,
         [
@@ -240,4 +242,67 @@ test('32-bit values in the module index keep their highest byte', () => {
     blockIndex.writeUInt32LE(0xff000000, 8);
     const [block] = Object.create(ModuleIndex.prototype).getBookPositions(new Uint8Array(blockIndex));
     assert.deepEqual(block, { startPos: 0x12345678, length: 0x01020304, unused: 0xff000000 });
+});
+
+test("a module's own versification is used for that module only", async () => {
+    // Exodus first, under the name of a registered versification that starts with Genesis
+    const exodusFirst = {
+        v11nName: 'Tiny',
+        otbooks: [
+            { name: 'Exodus', osis: 'Exod', chapmax: 1 },
+            { name: 'Genesis', osis: 'Gen', chapmax: 3 },
+        ],
+        ntbooks: [{ name: 'Matthew', osis: 'Matt', chapmax: 1 }],
+        vm: [1, 2, 1, 1, 1],
+    };
+    const { versification } = VerseScheme.parseJswordVersification(JSON.stringify(exodusFirst));
+    VerseScheme.registerVersification('exodusfirst', versification);
+    const contents = {
+        Gen: { chapters: [{ verses: ['Genesis.', 'More.'] }, { verses: ['Two.'] }] },
+        Exod: { chapters: [{ verses: ['Exodus.'] }] },
+    };
+    const own = await buildModule('exodusfirst', contents, {
+        confVersification: 'tiny',
+        ownVersification: JSON.stringify(exodusFirst),
+    });
+    const module = new SwordModule(ModuleIndex.fromNodeBuffer(own));
+    assert.match(module.getSingleXMLDocumentForBook('Gen'), /osisID="Gen\.1\.1">Genesis\./);
+    assert.match(module.getSingleXMLDocumentForBook('Exod'), /osisID="Exod\.1\.1">Exodus\./);
+
+    const other = new SwordModule(ModuleIndex.fromNodeBuffer(await buildModule('tiny', contents)));
+    assert.equal(other.config.versification, 'tiny');
+    assert.match(other.getSingleXMLDocumentForBook('Gen'), /osisID="Gen\.1\.1">Genesis\./);
+
+    // a name that isn't registered yet needs no registration by the caller
+    const unregistered = await buildModule('exodusfirst', contents, {
+        confVersification: 'brought',
+        ownVersification: JSON.stringify({ ...exodusFirst, v11nName: 'Brought' }),
+    });
+    const brought = new SwordModule(ModuleIndex.fromNodeBuffer(unregistered));
+    assert.match(brought.getSingleXMLDocumentForBook('Exod'), /osisID="Exod\.1\.1">Exodus\./);
+});
+
+test('Greek Esther and the additional Psalm get the ids of BibleEngine', async () => {
+    const nrsva = await buildModule('nrsva', {
+        EsthGr: { chapters: [{ verses: ['Esther.', 'More.'] }] },
+        AddPs: { chapters: [{ verses: ['Psalm.', 'More.'] }] },
+    });
+    const meta = new SwordModule(ModuleIndex.fromNodeBuffer(nrsva)).getBookMetadata();
+    assert.equal(meta.get('AddEsth').title, 'Esther (Greek)');
+    assert.equal(meta.get('AddEsth').abbreviation, 'AddEsth');
+    assert.ok(meta.has('Ps151'));
+    assert.ok(!meta.has('EsthGr') && !meta.has('AddPs'));
+});
+
+test('a list that crosses verses and the repeated end of a joined verse stay well-formed', () => {
+    const list =
+        '<verse osisID="Gen.1.1"><list><item>One, </verse>' +
+        '<verse osisID="Gen.1.2">two.</item><item>Three.</item></list></verse>';
+    assert.equal(
+        SwordModule.splitListsAtVerses(list),
+        '<verse osisID="Gen.1.1"><list sID="list-2"/><item sID="item-1"/>One, </verse>' +
+            '<verse osisID="Gen.1.2">two.<item eID="item-1"/><item>Three.</item><list eID="list-2"/></verse>'
+    );
+    const joined = '<l sID="a"/>One.<l eID="a"/>';
+    assert.equal(SwordModule.dropRepeatedEnds(`${joined}<l eID="a"/>${joined}`), joined + joined);
 });

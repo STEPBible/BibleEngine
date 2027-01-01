@@ -409,3 +409,46 @@ test('a note or cross reference that opens a book gets a paragraph', async () =>
         assert.equal((opening.notes || opening.crossReferences).length, 1);
     }
 });
+
+test('Greek Esther and the additional Psalm are read with the ids of BibleEngine', async () => {
+    for (const sourceId of ['EsthGr', 'AddEsth']) {
+        const xml =
+            `<osis><osisText osisIDWork="TEST" xml:lang="en">` +
+            `<div type="book" osisID="${sourceId}"><chapter osisID="${sourceId}.1"><p>` +
+            `<verse osisID="${sourceId}.1.1">One.<note n="a" type="explanation">See Esther (Greek) 4:2, verse 3 and ` +
+            `<reference osisRef="${sourceId}.2.1">2:1</reference></note></verse></p></chapter></div>` +
+            `<div type="book" osisID="AddPs"><chapter osisID="AddPs.1"><p>` +
+            `<verse osisID="AddPs.1.1">Two.<note n="b" type="explanation">David recalls this in verse 3 at length.</note></verse></p></chapter></div>` +
+            `</osisText></osis>`;
+        const importer = new OsisImporter(undefined, {
+            bookMeta: new Map([
+                ['AddEsth', { number: 1, title: 'Esther (Greek)', abbreviation: 'AddEsth' }],
+                ['Ps151', { number: 2, title: 'Additional Psalm', abbreviation: 'Ps151' }],
+            ]),
+            versionMeta: { uid: 'TEST', chapterVerseSeparator: ':' },
+        });
+        const { books } = await importer.getContextFromXml(xml);
+        assert.deepEqual(books.map(({ book }) => book.osisId), ['AddEsth', 'Ps151']);
+        const noteRefs = (book) =>
+            phrases(phrases(book.contents)[0].notes[0].content.contents)
+                .filter((phrase) => phrase.bibleReference)
+                .map(({ bibleReference: ref }) =>
+                    [ref.bookOsisId, ref.versionChapterNum, ref.versionVerseNum].join('.')
+                );
+        assert.deepEqual(noteRefs(books[0]), ['AddEsth.4.2', 'AddEsth.4.3', 'AddEsth.2.1']);
+        assert.deepEqual(noteRefs(books[1]), ['Ps151.1.3']);
+    }
+});
+
+test('a subtitle inside of a canonical title is part of its text', async () => {
+    const contents = await parse(
+        `<title canonical="true">The rest of Esther.<title type="sub"><hi type="italic">After the Greek.</hi></title> </title>` +
+            `<p><verse osisID="Gen.1.1">Then he said.</verse></p>`
+    );
+    assert.deepEqual(phrases(contents).map((phrase) => [phrase.content, phrase.versionSubverseNum]), [
+        ['The rest of Esther.', 0],
+        ['After the Greek.', 0],
+        ['Then he said.', 1],
+    ]);
+    assert.equal(groups(contents, 'title').length, 1);
+});

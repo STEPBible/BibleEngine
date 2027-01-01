@@ -45,7 +45,6 @@ import {
     slimDownReferenceRange,
 } from './reference.functions.js';
 import {
-    getNormalizedChapterCountForOsisId,
     getNormalizedVerseCount,
     isValidNormalizedChapter,
 } from './v11n.functions.js';
@@ -1013,20 +1012,14 @@ export const generateContextRanges = (
                     bookOsisId: book.osisId,
                     normalizedChapterNum: rangeNormalized.normalizedChapterNum - 1,
                 };
-            if (
-                (rangeNormalized.normalizedChapterEndNum &&
-                    rangeNormalized.normalizedChapterEndNum <
-                        getNormalizedChapterCountForOsisId(book.osisId)) ||
-                (!rangeNormalized.normalizedChapterEndNum &&
-                    rangeNormalized.normalizedChapterNum &&
-                    rangeNormalized.normalizedChapterNum <
-                        getNormalizedChapterCountForOsisId(book.osisId))
-            ) {
+            const nextNormalizedChapter =
+                (rangeNormalized.normalizedChapterEndNum || rangeNormalized.normalizedChapterNum) +
+                1;
+            // there are no normalized chapters for the apocryphal books
+            if (isValidNormalizedChapter(book.osisId, nextNormalizedChapter)) {
                 contextRanges.normalizedChapter.nextRange = {
                     bookOsisId: book.osisId,
-                    normalizedChapterNum: rangeNormalized.normalizedChapterEndNum
-                        ? rangeNormalized.normalizedChapterEndNum + 1
-                        : rangeNormalized.normalizedChapterNum! + 1,
+                    normalizedChapterNum: nextNormalizedChapter,
                 };
             }
             if (

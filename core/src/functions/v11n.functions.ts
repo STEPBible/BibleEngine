@@ -548,7 +548,7 @@ export const BOOK_DATA: BookData = {
     AddEsth: {
         genericId: 72,
         paratextId: 'ADE',
-        names: { en: ['Additions to Esther'] },
+        names: { en: ['Additions to Esther', 'Greek Esther', 'Esther (Greek)'] },
     },
     Wis: {
         genericId: 73,
@@ -723,6 +723,7 @@ export const AP_BOOKS = [
     '2Macc',
     '3Macc',
     '4Macc',
+    'PrMan',
     '1Esd',
     '2Esd',
     'Ps151',

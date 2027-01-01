@@ -21,7 +21,22 @@
     `<reference>` elements, instead of failing.
   - Keep a note in its own verse when it opens the verse or is all there is of it. It failed the
     import, or was silently attached to the previous verse. Such a note gets an empty phrase.
-  - Of 216 local modules, 193 now import instead of 46, with no text missing from the verses compared.
+  - Of 216 local modules, 199 now import instead of 46, with no text missing from the verses compared.
+- Apocryphal books:
+  - Import Greek Esther (`EsthGr`, `AddEsth`) as `AddEsth` and the additional Psalm (`AddPs`) as
+    `Ps151`, also in references. The reference parser rejected these ids, which failed the import.
+  - Recognize references to and within apocryphal books in versions that have them.
+  - Their chapters can be read: `getFullDataForReferenceRange` failed for all of them, as there are no
+    normalized chapters for these books. This needs a release of `core`; 2.0.3 can't open them.
+  - Add the missing `PrMan` to `AP_BOOKS`. Ids of it and the three books after it led to an error.
+- Read a SWORD module with the versification file it brings along (`step/versification/*.json`), for
+  that module only. Registering it is no longer needed. STEP's KJVA has its own book order under a
+  standard name, so its apocryphal books would have been imported with each other's text.
+- `chaptersCount` is stored by chapter number. In a book that lacks chapters, later ones were read up
+  to the verse count of another chapter.
+- Reading a chapter includes a canonical title before its first verse without a v11n rule for it.
+- SWORD: read lists that cross verses, and verses that share one entry (e.g. 15-16). OSIS parsing: a
+  subtitle inside of a canonical title is part of its text.
 - OSIS parsing of cross references and line breaks:
   - Cross references that open a verse stay in it. They failed the import, or were silently attached
     to the previous verse.

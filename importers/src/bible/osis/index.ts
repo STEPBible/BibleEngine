@@ -22,6 +22,8 @@ import {
     getBibleReferenceParserCustomBooks,
     getPhrasesFromParsedReferences,
     getReferencesFromText,
+    getStandardOsisId,
+    isApocryphalBook,
     isOnlyCrossReferenceWordOrPunctuation,
     startsWithNoSpaceBeforeChar,
 } from '../../shared/helpers.functions.js';
@@ -110,6 +112,9 @@ export class OsisImporter extends BibleEngineImporter {
         });
 
         if (this.options.bookMeta) {
+            // the parser ignores apocryphal books by default, also as the context of "verse 3"
+            if ([...this.options.bookMeta.keys()].some(isApocryphalBook))
+                bcv.set_options({ testaments: 'ona' });
             bcv.add_books({
                 books: getBibleReferenceParserCustomBooks(this.options.bookMeta),
             });
@@ -221,6 +226,9 @@ export class OsisImporter extends BibleEngineImporter {
             (elementType === 'title' && tag.attributes.type === OsisXmlNodeType.PARALLEL)
         )
             elementType = OsisXmlNodeType.CROSS_REFERENCE;
+        // a subtitle inside of a canonical title is part of its text
+        const isPartOfCanonicalTitle = elementType === 'title' && this.isInsideCanonicalTitle();
+        if (isPartOfCanonicalTitle) tag.attributes.canonical = 'true';
         const stackTag: ITagWithType = { ...tag, type: elementType };
 
         if (tag.isSelfClosing) {
@@ -234,7 +242,7 @@ export class OsisImporter extends BibleEngineImporter {
         if (isInsideIgnoredContent(context)) {
             return;
         }
-        if (this.isFormattingInCrossReferenceNote(elementType)) return;
+        if (isPartOfCanonicalTitle || this.isFormattingInCrossReferenceNote(elementType)) return;
 
         switch (elementType) {
             case OsisXmlNodeName.CATCH_WORD:
@@ -289,10 +297,12 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeType.BOOK: {
+                const sourceOsisId = tag.attributes.osisID;
+                if (sourceOsisId) tag.attributes.osisID = getStandardOsisId(sourceOsisId);
                 const bookMeta =
-                    this.options.bookMeta &&
-                    tag.attributes.osisID &&
-                    this.options.bookMeta.get(tag.attributes.osisID);
+                    sourceOsisId &&
+                    (this.options.bookMeta?.get(tag.attributes.osisID!) ||
+                        this.options.bookMeta?.get(sourceOsisId));
                 // currently we force bookMeta to be provided by the user (since the osis
                 // file we are currently working on doesn't have the data in the file)
                 if (!bookMeta) {
@@ -1060,6 +1070,7 @@ export class OsisImporter extends BibleEngineImporter {
                 if (isInsideDocumentHeader(context)) {
                     return;
                 }
+                if (this.isInsideCanonicalTitle()) return;
                 if (currentTag.attributes.canonical === 'true') {
                     const title = context.contentContainerStack.pop();
                     if (!title || title.type !== 'group' || title.groupType !== 'title') {
@@ -1617,6 +1628,12 @@ export class OsisImporter extends BibleEngineImporter {
         }
 
         return false;
+    }
+
+    private isInsideCanonicalTitle() {
+        return this.context.hierarchicalTagStack.some(
+            (tag) => tag.name === OsisXmlNodeName.TITLE && tag.attributes.canonical === 'true'
+        );
     }
 
     private isInsideCrossReferenceNote() {
