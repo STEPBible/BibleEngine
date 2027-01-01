@@ -348,6 +348,7 @@ export class OsisImporter extends BibleEngineImporter {
 
                 context.contentContainerStack = [{ type: 'root', contents: [] }];
                 context.sectionStack = [];
+                delete context.lastPhrase;
                 context.currentChapter = 0;
                 context.currentVerse = 0;
                 break;
@@ -459,16 +460,8 @@ export class OsisImporter extends BibleEngineImporter {
             case OsisXmlNodeName.ITEM:
             case OsisXmlNodeName.LINE:
             case OsisXmlNodeName.ROW: {
-                let currentContainer = getCurrentContainer(context);
-                // Milestone lines (`<l sID/>`) outside any `<lg>` can start before a paragraph
-                // does. Generate the paragraph now so it wraps the line: generated later, from the
-                // line's first text, it would sit inside the line and break closing the line.
-                if (
-                    context.autoGenMissingParagraphs &&
-                    !stackHasParagraph(context, currentContainer)
-                ) {
-                    currentContainer = startNewParagraph(context);
-                }
+                // milestone lines (`<l sID/>`) outside any `<lg>` can start before a paragraph does
+                const currentContainer = this.getContainerForInlineGroup(context);
                 let lineNr =
                     currentContainer.type === 'group' && currentContainer.groupType === 'lineGroup'
                         ? currentContainer.contents.length + 1
@@ -546,10 +539,8 @@ export class OsisImporter extends BibleEngineImporter {
                     Logger.info('saving note as section description', context);
                     currentContainer.description = content;
                 } else {
-                    const currentPhrase = this.getCurrentPhrase(context, true);
-                    if (!currentPhrase) {
-                        throw new OsisParseError('note without a phrase', context);
-                    }
+                    const currentPhrase = this.getPhraseForNote(context);
+                    context.notePhrase = currentPhrase;
                     const note: IBibleNote = {
                         key: tag.attributes.n,
                         content,
@@ -680,7 +671,7 @@ export class OsisImporter extends BibleEngineImporter {
             }
             // RADAR: currently only styling selah (type "x-selah") in italic
             case OsisXmlNodeName.FOREIGN_WORD: {
-                const currentContainer = getCurrentContainer(context);
+                const currentContainer = this.getContainerForInlineGroup(context);
 
                 const groupItalic: IBibleContentGroup<'italic'> = {
                     type: 'group',
@@ -693,7 +684,7 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeName.TRANS_CHANGE: {
-                const currentContainer = getCurrentContainer(context);
+                const currentContainer = this.getContainerForInlineGroup(context);
                 const groupTransChange: IBibleContentGroup<'translationChange'> = {
                     type: 'group',
                     groupType: 'translationChange',
@@ -740,7 +731,7 @@ export class OsisImporter extends BibleEngineImporter {
                 // nothing to emphasise; an empty group would hide the phrase a following note
                 // attaches to. Its closing event is skipped the same way.
                 if (tag.isSelfClosing) break;
-                const currentContainer = getCurrentContainer(context);
+                const currentContainer = this.getContainerForInlineGroup(context);
 
                 const groupEmphasis: IBibleContentGroup<'emphasis'> = {
                     type: 'group',
@@ -753,8 +744,8 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeName.DIVINE_NAME: {
-                const currentContainer = getCurrentContainer(context);
                 if (!this.isInsideNonCanonicalTitle()) {
+                    const currentContainer = this.getContainerForInlineGroup(context);
                     const groupDivineName: IBibleContentGroup<'divineName'> = {
                         type: 'group',
                         groupType: 'divineName',
@@ -1041,7 +1032,7 @@ export class OsisImporter extends BibleEngineImporter {
                             )
                     ) === -1
                 ) {
-                    const currentPhrase = this.getCurrentPhrase(context, true);
+                    const currentPhrase = context.notePhrase;
                     if (!currentPhrase) {
                         throw new OsisParseError('note without a phrase', context);
                     }
@@ -1301,6 +1292,10 @@ export class OsisImporter extends BibleEngineImporter {
                                     });
                                 }
                                 if (!crossRefs.length) {
+                                    if (this.isInsideSectionCrossRefs()) {
+                                        this.keepUnparsedSectionRef(trimmedText, context);
+                                        return;
+                                    }
                                     throw new OsisParseError(
                                         `can't parse references in "${trimmedText}"`,
                                         context
@@ -1424,6 +1419,65 @@ export class OsisImporter extends BibleEngineImporter {
         }
         if (currentTag?.name === OsisXmlNodeName.WORD) context.wordPhrase = phrase;
         currentContainer.contents.push(phrase);
+        context.lastPhrase = phrase;
+    }
+
+    /**
+     * The container for a group inside the text (a line, emphasis, a divine name). Where no
+     * paragraph is open, e.g. after an empty `<p/>` that only marks a break, one is generated now so
+     * that it wraps the group: generated later, from the group's first text, it would sit inside the
+     * group and break closing it.
+     */
+    private getContainerForInlineGroup(context: ParserContext) {
+        return this.isInsideNoteOrIntroduction() || this.isInsideNonCanonicalTitle()
+            ? getCurrentContainer(context)
+            : this.getContainerInParagraph(context);
+    }
+
+    private getContainerInParagraph(context: ParserContext) {
+        const currentContainer = getCurrentContainer(context);
+        const canGenerate = !context.hasParagraphsInSourceText || context.autoGenMissingParagraphs;
+        return canGenerate && !stackHasParagraph(context, currentContainer)
+            ? startNewParagraph(context)
+            : currentContainer;
+    }
+
+    /**
+     * Keeps the text of a parallel title that is no reference we can read, such as the "Psalms 1–41"
+     * under "Book I" or a book name in a language the parser doesn't know, as the section's subtitle.
+     * The punctuation around `<reference>` elements is dropped.
+     */
+    private keepUnparsedSectionRef(text: string, context: ParserContext) {
+        const section = getCurrentSection(context);
+        if (!section || !/[\p{L}\p{N}]/u.test(text)) return;
+        section.subTitle = section.subTitle ? `${section.subTitle} ${text}` : text;
+    }
+
+    /**
+     * The phrase a note belongs to: the text before it in the same verse. A note that opens its verse,
+     * or is all there is of it, gets an empty phrase, since attaching it to the text before would put
+     * it in the previous verse.
+     */
+    private getPhraseForNote(context: ParserContext): IBibleContentPhrase {
+        const isInCurrentVerse = (phrase: IBibleContentPhrase) =>
+            phrase.versionChapterNum === context.currentChapter &&
+            phrase.versionVerseNum === context.currentVerse;
+
+        const currentPhrase = this.getCurrentPhrase(context, true) as IBibleContentPhrase | false;
+        if (currentPhrase && isInCurrentVerse(currentPhrase)) return currentPhrase;
+        // the text can be in a paragraph that has ended
+        if (!currentPhrase && context.lastPhrase && isInCurrentVerse(context.lastPhrase))
+            return context.lastPhrase;
+
+        const emptyPhrase: IBibleContentPhrase = {
+            type: 'phrase',
+            content: '',
+            versionChapterNum: context.currentChapter,
+            versionVerseNum: context.currentVerse,
+            versionSubverseNum: context.currentSubverse,
+        };
+        this.getContainerInParagraph(context).contents.push(emptyPhrase);
+        return emptyPhrase;
     }
 
     startNewLineGroup() {

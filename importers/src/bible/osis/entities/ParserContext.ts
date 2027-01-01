@@ -29,6 +29,10 @@ export class ParserContext {
     joinableWord?: IBibleContentPhrase;
     /** that phrase once the next `<w>` has opened, until its text shows whether they touch */
     wordToJoin?: IBibleContentPhrase;
+    /** the last phrase of the Bible text, which may be in a paragraph that has ended */
+    lastPhrase?: IBibleContentPhrase;
+    /** the phrase that holds the note being read */
+    notePhrase?: IBibleContentPhrase;
     contentContainerStack: ParserStackItem[] = [];
     hierarchicalTagStack: ITagWithType[] = [];
     currentVerseJoinToVersionRef?: IBibleReference;

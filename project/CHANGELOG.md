@@ -8,6 +8,17 @@
   them (Hebrew prefixes) get `skipSpace`.
 - OSIS parsing: keep every note on a phrase (a later one replaced the earlier), and set Greek
   ano teleia and question mark against the preceding word.
+- OSIS parsing, for STEP's Biblica and ULB modules, which use an empty `<p/>` as a paragraph break:
+  - Generate a missing paragraph before emphasis, divine names, translation changes and foreign
+    words open, not from their first text, inside them.
+  - Keep a parallel title that is no readable reference ("Psalms 1–41", or a book name in a
+    language the parser doesn't know) as the section's subtitle, and ignore punctuation around
+    `<reference>` elements, instead of failing.
+  - Keep a note in its own verse when it opens the verse or is all there is of it. It failed the
+    import, or was silently attached to the previous verse. Such a note gets an empty phrase.
+  - Of 216 local modules, 153 now import instead of 46, with no text missing from the verses compared.
+  - Known limit: phrase ids have two digits for the phrase number, so a verse of 100 or more phrases
+    overflows into ids outside its book. At least 20 of those modules have such verses.
 - SQLite imports from SWORD modules work end to end: load jszip in ESM, inflate whole
   compressed blocks, default a version's `dataLocation`, read v11n rules through the
   import transaction (it deadlocked on single-connection SQLite), and fill the FTS

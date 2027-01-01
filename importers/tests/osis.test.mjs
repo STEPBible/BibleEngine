@@ -120,3 +120,102 @@ test('two notes on the same words are both kept', async () => {
         ['a', 'b']
     );
 });
+
+for (const [tag, type] of [
+    ['<divineName>', 'divineName'],
+    ['<hi type="italic">', 'emphasis'],
+    ['<transChange type="added">', 'translationChange'],
+    ['<foreign>', 'italic'],
+]) {
+    test(`a ${type} group after an empty paragraph break gets a paragraph around it`, async () => {
+        const close = tag.replace(/<(\w+).*/, '</$1>');
+        const contents = await parse(
+            `<verse osisID="Gen.1.1">Before.<p/> ${tag}Inside${close} after.</verse>`,
+            { autoGenMissingParagraphs: true }
+        );
+        const [{ item, ancestors }] = groups(contents, type);
+        assert.deepEqual(item.contents.map((phrase) => phrase.content), ['Inside']);
+        assert.equal(ancestors.at(-1).groupType, 'paragraph');
+        assert.deepEqual(
+            phrases(contents).map((phrase) => phrase.content),
+            ['Before.', 'Inside', 'after.']
+        );
+    });
+}
+
+test('formatting inside a note does not start a paragraph in it', async () => {
+    const contents = await parse(
+        `<verse osisID="Gen.1.1">Text.<p/><note n="a" type="explanation"><hi type="italic">Or</hi> other.</note></verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    const [note] = phrases(contents).find((phrase) => phrase.content === 'Text.').notes;
+    assert.deepEqual(note.content.contents.map((item) => item.groupType || item.content), [
+        'emphasis',
+        'other.',
+    ]);
+});
+
+test('notes that open a verse, or are all of it, stay in that verse', async () => {
+    const note = (key) => `<note n="${key}" type="explanation">A note.</note>`;
+    const contents = await parse(
+        `<verse osisID="Gen.1.1"><p/>${note('a')} One.</verse>` +
+            `<verse osisID="Gen.1.2">${note('b')}</verse>` +
+            `<verse osisID="Gen.1.3">${note('c')} Three.${note('d')}<p/>${note('e')}</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    assert.deepEqual(
+        phrases(contents)
+            .filter((phrase) => phrase.versionVerseNum)
+            .map((phrase) => [
+                phrase.versionVerseNum,
+                phrase.content,
+                (phrase.notes || []).map((item) => item.key).join(),
+            ]),
+        [
+            [1, '', 'a'],
+            [1, 'One.', ''],
+            [2, '', 'b'],
+            [3, '', 'c'],
+            [3, 'Three.', 'd,e'],
+        ]
+    );
+});
+
+test('a note of only references that opens a verse becomes its cross references', async () => {
+    const contents = await parse(
+        `<verse osisID="Gen.1.1">One.</verse>` +
+            `<verse osisID="Gen.1.2"><note n="a" type="explanation">Genesis 2:11</note> Two.</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    const [one, opening] = phrases(contents);
+    assert.equal(one.crossReferences, undefined);
+    assert.equal(opening.versionVerseNum, 2);
+    assert.equal(opening.crossReferences.length, 1);
+    assert.equal(opening.notes.length, 0);
+});
+
+test('parallel titles keep their references without the punctuation around them', async () => {
+    const contents = await parse(
+        `<verse osisID="Gen.1.1"><div type="section" sID="s1"/><title>Heading</title>` +
+            `<title type="parallel">(<reference osisRef="Gen.2.1-Gen.2.3">Gen 2:1-3</reference>; ` +
+            `<reference osisRef="Gen.3.1">Gen 3:1</reference>)</title>Text.</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    const [section] = contents;
+    assert.deepEqual(section.crossReferences.map((ref) => ref.label), ['Gen 2:1-3', 'Gen 3:1']);
+    assert.equal(section.subTitle, undefined);
+});
+
+test('a parallel title that is no readable reference becomes the subtitle', async () => {
+    for (const title of ['ಕೀರ್ತನೆಗಳು 1–41', '<reference>(ଲୂକ 3:23 -38)</reference>']) {
+        const contents = await parse(
+            `<verse osisID="Gen.1.1"><div type="section" sID="s1"/><title>Heading</title>` +
+                `<title type="parallel">${title}</title>Text.</verse>`,
+            { autoGenMissingParagraphs: true }
+        );
+        const [section] = contents;
+        assert.equal(section.title, 'Heading');
+        assert.equal(section.subTitle, title.replace(/<[^>]+>/g, ''));
+        assert.equal(section.crossReferences.length, 0);
+    }
+});
