@@ -219,3 +219,79 @@ test('a parallel title that is no readable reference becomes the subtitle', asyn
         assert.equal(section.crossReferences.length, 0);
     }
 });
+
+/** [level, title, text] of all sections, nested ones after the section they are in */
+const outline = (items) =>
+    (items || []).flatMap((item) =>
+        item.type === 'section'
+            ? [
+                  [
+                      item.level,
+                      item.title,
+                      phrases(item.contents.filter((content) => content.type !== 'section'))
+                          .map((phrase) => phrase.content)
+                          .join(' '),
+                  ],
+                  ...outline(item.contents),
+              ]
+            : outline(item.contents)
+    );
+const sectionElement = (title, type = 'section') =>
+    `<div type="${type}" sID="${title}"/><title>${title}</title><div type="${type}" eID="${title}"/>`;
+const speaker = (name) => `<title><hi type="italic">${name}</hi></title>`;
+const line = (text) => `<l level="1" sID="${text}"/>${text}<l level="1" eID="${text}"/>`;
+
+test('a title outside of section elements starts its own section, without one before it', async () => {
+    const contents = await parse(
+        `<p/><verse osisID="Gen.1.1">One.<lb/> ${speaker('She')}</verse>` +
+            `<verse osisID="Gen.1.2">${line('Two')} ${speaker('Friends')} ${line('two b')}</verse>` +
+            `<verse osisID="Gen.1.3">${sectionElement('Heading')}<p/>Three.</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    assert.deepEqual(phrases(contents).map((phrase) => phrase.content), ['One.', 'Two', 'two b', 'Three.']);
+    assert.deepEqual(outline(contents), [
+        [0, 'She', 'Two'],
+        [0, 'Friends', 'two b'],
+        [0, 'Heading', 'Three.'],
+    ]);
+    // the formatting of a title must not leave an empty group in the text
+    assert.equal(groups(contents, 'emphasis').length, 0);
+});
+
+test('titles outside of section elements become subsections of the section they are in', async () => {
+    const contents = await parse(
+        `<verse osisID="Gen.1.1">${sectionElement('First song', 'majorSection')} ${speaker('She')}One.</verse>` +
+            `<verse osisID="Gen.1.2">${sectionElement('Heading')}<p/>Two.${speaker('He')}two b` +
+            `${speaker('She')}two c</verse>` +
+            `<verse osisID="Gen.1.3">${sectionElement('Next')}<p/>Three.</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    assert.deepEqual(outline(contents), [
+        [0, 'First song', ''],
+        [1, 'She', 'One.'],
+        [1, 'Heading', 'Two.'],
+        [2, 'He', 'two b'],
+        [2, 'She', 'two c'],
+        [1, 'Next', 'Three.'],
+    ]);
+});
+
+test('a title in the middle of a paragraph and line group continues both', async () => {
+    const contents = await parse(
+        `<div type="section"><title>Heading</title><p><verse osisID="Gen.1.1">One.</verse><lg>` +
+            `<verse osisID="Gen.1.2"><l>Two</l><title>He</title><l>two b</l></verse></lg></p></div>`
+    );
+    assert.deepEqual(outline(contents), [
+        [0, 'Heading', 'One. Two'],
+        [1, 'He', 'two b'],
+    ]);
+    assert.equal(groups(contents, 'lineGroup').length, 2);
+});
+
+test('several titles in one section element stay together', async () => {
+    const contents = await parse(
+        `<div type="section"><title>Heading</title><title>continued</title>` +
+            `<p><verse osisID="Gen.1.1">One.</verse></p></div>`
+    );
+    assert.deepEqual(outline(contents), [[0, 'Heading continued', 'One.']]);
+});

@@ -21,7 +21,11 @@
     `<reference>` elements, instead of failing.
   - Keep a note in its own verse when it opens the verse or is all there is of it. It failed the
     import, or was silently attached to the previous verse. Such a note gets an empty phrase.
-  - Of 216 local modules, 153 now import instead of 46, with no text missing from the verses compared.
+  - Of 216 local modules, 171 now import instead of 46, with no text missing from the verses compared.
+- OSIS parsing: a title outside of the source's section elements, like the speakers in Song of Songs,
+  starts its own section: a subsection if there is a section before it. It failed the import when there
+  was none, and was added to the title of that section otherwise ("Others He" in the ESV). Highlighting
+  in a section title no longer leaves an empty group in the text.
 - SQLite imports from SWORD modules work end to end: load jszip in ESM, inflate whole
   compressed blocks, default a version's `dataLocation`, read v11n rules through the
   import transaction (it deadlocked on single-connection SQLite), and fill the FTS

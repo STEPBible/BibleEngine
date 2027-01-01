@@ -1,4 +1,4 @@
-import { IBibleReferenceRange } from '@bible-engine/core';
+import { IBibleContent, IBibleReferenceRange } from '@bible-engine/core';
 import { OsisXmlNodeName, OsisXmlNodeType } from '../../../shared/osisTypes.js';
 import { ParserContext } from '../entities/ParserContext.js';
 import { OsisParseError } from '../errors/OsisParseError.js';
@@ -31,6 +31,12 @@ export function getCurrentContainer(context: ParserContext) {
 export function isBeginningOfSection(context: ParserContext) {
     const currentContainer = getCurrentContainer(context);
     return currentContainer.type === 'section' && !currentContainer.contents.length;
+}
+
+export function hasPhrase(contents: IBibleContent[]): boolean {
+    return contents.some(
+        (item) => !('contents' in item) || hasPhrase(item.contents)
+    );
 }
 
 export function isInsideDocumentHeader(context: ParserContext) {

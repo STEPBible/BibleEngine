@@ -38,6 +38,7 @@ import { OsisParseError } from './errors/OsisParseError.js';
 import {
     getCurrentContainer,
     getParsedBookChapterVerseRef,
+    hasPhrase,
     isBeginningOfSection,
     isInsideDocumentHeader,
     isInsideIgnoredContent,
@@ -52,7 +53,7 @@ import {
 import { parseStrongsNums } from './functions/strongs.functions.js';
 import { updateContextWithTitleText } from './functions/titles.functions.js';
 import { stackHasParagraph, validateGroup } from './functions/validators.functions.js';
-import { ITagWithType, TagType } from './types.js';
+import { ITagWithType, OsisSection, TagType } from './types.js';
 
 const __dirname = new URL('.', import.meta.url).pathname;
 const STRICT_MODE_ENABLED = true;
@@ -664,6 +665,8 @@ export class OsisImporter extends BibleEngineImporter {
                     // if (!currentSection || currentSection.contents.length) {
                     startNewSection(context, sectionType);
                     // }
+                } else if (this.isStandaloneTitle(tag, context)) {
+                    this.startSectionForStandaloneTitle(tag, context);
                 }
 
                 // section title is handled in parseTextNode
@@ -730,7 +733,8 @@ export class OsisImporter extends BibleEngineImporter {
                 // An empty `<hi/>` (the ESV_th module puts `<hi type="normal"/>` before notes) has
                 // nothing to emphasise; an empty group would hide the phrase a following note
                 // attaches to. Its closing event is skipped the same way.
-                if (tag.isSelfClosing) break;
+                // Section titles are plain text, a group would end up empty in the section's contents.
+                if (tag.isSelfClosing || this.isInsideSectionTitleText()) break;
                 const currentContainer = this.getContainerForInlineGroup(context);
 
                 const groupEmphasis: IBibleContentGroup<'emphasis'> = {
@@ -1128,8 +1132,8 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeName.HIGHLIGHT: {
-                // an empty `<hi/>` opened no group (see the opening tag)
-                if (currentTag.isSelfClosing) break;
+                // an empty `<hi/>` and one in a section title opened no group (see the opening tag)
+                if (currentTag.isSelfClosing || this.isInsideSectionTitleText()) break;
                 const emphasisGroup = context.contentContainerStack.pop();
                 validateGroup(emphasisGroup, 'emphasis', context);
                 break;
@@ -1443,6 +1447,57 @@ export class OsisImporter extends BibleEngineImporter {
     }
 
     /**
+     * Whether a title in a source with sections is not the title of a section element, like the
+     * speakers in Song of Songs. It needs a section of its own: otherwise it has none, or would be
+     * added to the title of the section before it.
+     */
+    private isStandaloneTitle(tag: OsisXmlNode, context: ParserContext) {
+        if (
+            tag.attributes.type === OsisXmlNodeType.SCOPE ||
+            tag.attributes.type === OsisXmlNodeType.PARALLEL ||
+            tag.attributes.type === OsisXmlNodeType.PSALM_BOOK_TITLE ||
+            this.isInsideNoteOrIntroduction()
+        )
+            return false;
+        const section = getCurrentSection(context);
+        if (!section || hasPhrase(section.contents)) return true;
+        // in SWORD modules the section element often ends after its title, before its text
+        const isInsideSectionElement = context.hierarchicalTagStack.some(
+            ({ type }) =>
+                type === OsisXmlNodeType.SECTION_MAJOR ||
+                type === OsisXmlNodeType.SECTION ||
+                type === OsisXmlNodeType.SECTION_SUB
+        );
+        return !!section.title && !isInsideSectionElement && section !== context.titleSection;
+    }
+
+    private startSectionForStandaloneTitle(tag: OsisXmlNode, context: ParserContext) {
+        const section = getCurrentSection(context);
+        const currentType = context.sectionStack[context.sectionStack.length - 1];
+        let sectionType: OsisSection;
+        if (section && currentType && section === context.titleSection) sectionType = currentType;
+        else if (
+            tag.attributes.level === 'sub' ||
+            (section && currentType !== OsisXmlNodeType.SECTION_MAJOR)
+        )
+            sectionType = OsisXmlNodeType.SECTION_SUB;
+        else sectionType = OsisXmlNodeType.SECTION;
+
+        // starting a section closes all groups, but the source is still inside of these
+        const openGroups = context.contentContainerStack.flatMap((container) =>
+            container.type === 'group' ? [container.groupType] : []
+        );
+        startNewSection(context, sectionType);
+        context.titleSection = getCurrentSection(context);
+        if (
+            openGroups.includes('paragraph') &&
+            !stackHasParagraph(context, getCurrentContainer(context))
+        )
+            startNewParagraph(context);
+        if (openGroups.includes('lineGroup')) this.startNewLineGroup();
+    }
+
+    /**
      * Keeps the text of a parallel title that is no reference we can read, such as the "Psalms 1–41"
      * under "Book I" or a book name in a language the parser doesn't know, as the section's subtitle.
      * The punctuation around `<reference>` elements is dropped.
@@ -1577,6 +1632,11 @@ export class OsisImporter extends BibleEngineImporter {
                     tag.attributes.type !== OsisXmlNodeType.CROSS_REFERENCE) ||
                 tag.type === OsisXmlNodeType.BOOK_INTRODUCTION
         );
+    }
+
+    /** unlike the text of a note in a section title, which is content of its own */
+    isInsideSectionTitleText() {
+        return !!this.isInsideNonCanonicalTitle() && !this.isInsideNoteOrIntroduction();
     }
 
     isInsideNonCanonicalTitle() {

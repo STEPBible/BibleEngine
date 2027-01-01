@@ -3,6 +3,7 @@ import {
     BookWithContentForInput,
     IBibleBook,
     IBibleContentPhrase,
+    IBibleContentSection,
     IBibleCrossReference,
     IBibleReference,
     BibleReferenceParser,
@@ -43,6 +44,8 @@ export class ParserContext {
         | OsisXmlNodeType.SECTION
         | OsisXmlNodeType.SECTION_SUB
     )[] = [];
+    /** the last section that was started for a title outside of the source's section elements */
+    titleSection?: IBibleContentSection;
     hasSectionsInSourceText: boolean;
     hasParagraphsInSourceText: boolean;
     autoGenMissingParagraphs?: boolean;
