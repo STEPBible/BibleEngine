@@ -21,7 +21,15 @@
     `<reference>` elements, instead of failing.
   - Keep a note in its own verse when it opens the verse or is all there is of it. It failed the
     import, or was silently attached to the previous verse. Such a note gets an empty phrase.
-  - Of 216 local modules, 171 now import instead of 46, with no text missing from the verses compared.
+  - Of 216 local modules, 193 now import instead of 46, with no text missing from the verses compared.
+- OSIS parsing of cross references and line breaks:
+  - Cross references that open a verse stay in it. They failed the import, or were silently attached
+    to the previous verse.
+  - A second cross reference note on a phrase, or parallel title on a section, adds its references
+    instead of replacing the first ones. Parallels in a book without sections start one, untitled.
+  - Formatted words in a cross reference note were added to the Bible text, and the references after
+    them dropped. Only the references of such a note are kept.
+  - Ignore a line break that has no text before it on its line, instead of failing.
 - OSIS parsing: a title outside of the source's section elements, like the speakers in Song of Songs,
   starts its own section: a subsection if there is a section before it. It failed the import when there
   was none, and was added to the title of that section otherwise ("Others He" in the ESV). Highlighting

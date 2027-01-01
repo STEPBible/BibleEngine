@@ -21,7 +21,9 @@ export class ParserContext {
     currentSubverse?: number;
     crossRefBuffer?: {
         key?: string;
-        refs?: IBibleCrossReference[];
+        refs: IBibleCrossReference[];
+        /** the phrase the references belong to, unless they belong to a section or the next phrase */
+        phrase?: IBibleContentPhrase;
     };
     strongsBuffer?: string[];
     /** the phrase of the `<w>` being read */

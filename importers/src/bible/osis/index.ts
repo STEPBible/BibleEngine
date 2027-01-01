@@ -234,6 +234,7 @@ export class OsisImporter extends BibleEngineImporter {
         if (isInsideIgnoredContent(context)) {
             return;
         }
+        if (this.isFormattingInCrossReferenceNote(elementType)) return;
 
         switch (elementType) {
             case OsisXmlNodeName.CATCH_WORD:
@@ -261,28 +262,7 @@ export class OsisImporter extends BibleEngineImporter {
                         : { bookOsisId: '' },
                 };
 
-                if (this.isInsideSectionCrossRefs()) {
-                    const currentSection = getCurrentSection(context);
-                    if (!currentSection || !currentSection.crossReferences) {
-                        return Logger.error('section cross reference without section', context);
-                    }
-                    currentSection.crossReferences.push(crossRef);
-                } else if (!context.version?.crossRefBeforePhrase) {
-                    const currentPhrase = this.getCurrentPhrase(context, true);
-                    if (!currentPhrase || !currentPhrase.crossReferences)
-                        return Logger.error('cross reference without phrase', context);
-                    currentPhrase.crossReferences?.push(crossRef);
-                } else {
-                    if (!context.crossRefBuffer.refs) {
-                        return Logger.error(
-                            `Corrupted cross ref buffer found: ${JSON.stringify(
-                                context.crossRefBuffer
-                            )}`,
-                            context
-                        );
-                    }
-                    context.crossRefBuffer.refs.push(crossRef);
-                }
+                context.crossRefBuffer.refs.push(crossRef);
                 break;
             }
             case OsisXmlNodeName.OSIS_ROOT: {
@@ -497,13 +477,10 @@ export class OsisImporter extends BibleEngineImporter {
                     case undefined:
                     case OsisXmlNodeType.NEWLINE:
                     case OsisXmlNodeType.NEWLINE_POETRY: {
-                        const phrase = this.getCurrentPhrase(context);
-                        if (!phrase)
-                            throw new OsisParseError(
-                                `linebreak failed: can't find phrase`,
-                                context
-                            );
-                        phrase.linebreak = true;
+                        // without text before it on its line (e.g. after an empty paragraph or line,
+                        // or at the start of a chapter) there is nothing to break
+                        const phrase = this.getPhraseBeforeLinebreak(context);
+                        if (phrase) phrase.linebreak = true;
                         break;
                     }
                     case OsisXmlNodeType.OPTIONAL: {
@@ -563,25 +540,20 @@ export class OsisImporter extends BibleEngineImporter {
                     );
                     break;
                 }
-                // we use `crossRefBuffer` for all cases, since we need to access the `key` later
-                context.crossRefBuffer = {
-                    key: tag.attributes.n,
-                };
+                // the references are collected here and added to their phrase or section at the end, so
+                // that they don't get mixed up with those of a previous block
+                context.crossRefBuffer = { key: tag.attributes.n, refs: [] };
 
                 if (this.isInsideSectionCrossRefs()) {
-                    const currentSection = getCurrentSection(context);
-                    if (!currentSection)
-                        throw new OsisParseError('cross reference without section', context);
-                    Logger.info('saving cross refs for section', context);
-                    currentSection.crossReferences = [];
-                } else if (!context.version?.crossRefBeforePhrase) {
-                    const currentPhrase = this.getCurrentPhrase(context, true);
-                    if (!currentPhrase) {
-                        throw new OsisParseError('cross reference without phrase', context);
-                    }
-                    currentPhrase.crossReferences = [];
-                } else {
-                    context.crossRefBuffer.refs = [];
+                    // a book without sections can still name its parallels
+                    if (!getCurrentSection(context))
+                        this.startSectionForStandaloneTitle(tag, context);
+                } else if (
+                    !context.version?.crossRefBeforePhrase &&
+                    // references in a note are part of its content
+                    !this.isInsideNoteOrIntroduction()
+                ) {
+                    context.crossRefBuffer.phrase = this.getPhraseForNote(context);
                 }
                 break;
             }
@@ -820,6 +792,8 @@ export class OsisImporter extends BibleEngineImporter {
         if (isInsideIgnoredContent(context)) {
             return;
         }
+
+        if (this.isFormattingInCrossReferenceNote(currentTag.type)) return;
 
         let closeTagsAtEnd: OsisXmlNodeName[] = [];
         let startTagsAtEnd: OsisXmlNode[] = [];
@@ -1063,16 +1037,23 @@ export class OsisImporter extends BibleEngineImporter {
                 break;
             }
             case OsisXmlNodeType.CROSS_REFERENCE: {
-                // we handle the cross ref in parseTextNode
-                if (!context.version?.crossRefBeforePhrase || this.isInsideSectionCrossRefs()) {
+                const buffer = context.crossRefBuffer;
+                if (!buffer) break;
+                const target =
+                    currentTag.name === OsisXmlNodeName.TITLE
+                        ? getCurrentSection(context)
+                        : buffer.phrase;
+                if (target) {
+                    target.crossReferences = [...(target.crossReferences || []), ...buffer.refs];
                     delete context.crossRefBuffer;
-                } else if (context.crossRefBuffer?.refs?.length === 0) {
+                } else if (!buffer.refs.length) {
                     Logger.verbose(
                         'Ignoring cross reference block with no actual references',
                         context
                     );
                     delete context.crossRefBuffer;
                 }
+                // else: `crossRefBeforePhrase`, the references are added to the next phrase
                 break;
             }
             case OsisXmlNodeName.TITLE: {
@@ -1240,29 +1221,19 @@ export class OsisImporter extends BibleEngineImporter {
             currentTag.type === OsisXmlNodeType.CROSS_REFERENCE ||
             (!isInDocumentNode &&
                 context.crossRefBuffer &&
-                currentTag.name === OsisXmlNodeName.REFERENCE)
+                currentTag.name === OsisXmlNodeName.REFERENCE) ||
+            (!isInDocumentNode && this.isInsideCrossReferenceNote())
         ) {
             // Fix missing osisRefs of the last added reference
             if (
-                currentTag.name === OsisXmlNodeName.REFERENCE ||
+                // the text can be in formatting inside of the reference
+                context.hierarchicalTagStack.some(
+                    (tag) => tag.name === OsisXmlNodeName.REFERENCE
+                ) ||
                 (currentTag.name === OsisXmlNodeName.TITLE &&
                     currentTag.attributes.type === OsisXmlNodeType.PARALLEL)
             ) {
-                let currentCrossRefContainer: IBibleCrossReference[] | undefined;
-                if (this.isInsideSectionCrossRefs()) {
-                    const currentSection = getCurrentSection(context);
-                    if (currentSection) {
-                        if (!currentSection.crossReferences) currentSection.crossReferences = [];
-                        currentCrossRefContainer = currentSection.crossReferences;
-                    }
-                } else if (!context.version?.crossRefBeforePhrase) {
-                    const currentPhrase = this.getCurrentPhrase(context);
-                    if (currentPhrase && currentPhrase.crossReferences?.length)
-                        currentCrossRefContainer = currentPhrase.crossReferences;
-                } else {
-                    if (context.crossRefBuffer?.refs?.length)
-                        currentCrossRefContainer = context.crossRefBuffer.refs;
-                }
+                const currentCrossRefContainer = context.crossRefBuffer?.refs;
                 if (
                     currentCrossRefContainer &&
                     (this.isInsideSectionCrossRefs() || currentCrossRefContainer?.length)
@@ -1408,7 +1379,7 @@ export class OsisImporter extends BibleEngineImporter {
         if (endsWithNoSpaceAfterChar(trimmedText))
             phrase.skipSpace = phrase.skipSpace === 'before' ? 'both' : 'after';
         if (context.crossRefBuffer) {
-            if (context.version?.crossRefBeforePhrase && context.crossRefBuffer.refs?.length)
+            if (context.version?.crossRefBeforePhrase && context.crossRefBuffer.refs.length)
                 phrase.crossReferences = context.crossRefBuffer.refs;
             delete context.crossRefBuffer;
         }
@@ -1518,7 +1489,13 @@ export class OsisImporter extends BibleEngineImporter {
             phrase.versionChapterNum === context.currentChapter &&
             phrase.versionVerseNum === context.currentVerse;
 
-        const currentPhrase = this.getCurrentPhrase(context, true) as IBibleContentPhrase | false;
+        // at the very start of a book or section the phrase needs a paragraph first
+        const container = getCurrentContainer(context);
+        const isStart =
+            !container.contents.length &&
+            (container.type === 'section' || context.contentContainerStack.length === 1);
+        const currentPhrase =
+            !isStart && (this.getCurrentPhrase(context) as IBibleContentPhrase | false);
         if (currentPhrase && isInCurrentVerse(currentPhrase)) return currentPhrase;
         // the text can be in a paragraph that has ended
         if (!currentPhrase && context.lastPhrase && isInCurrentVerse(context.lastPhrase))
@@ -1584,7 +1561,31 @@ export class OsisImporter extends BibleEngineImporter {
         return context.hierarchicalTagStack[context.hierarchicalTagStack.length - 1]!;
     }
 
-    getCurrentPhrase(context: ParserContext, createIfMissing = false) {
+    /** The text a line break comes after, if there is any on its line. */
+    private getPhraseBeforeLinebreak(context: ParserContext) {
+        const stack = context.contentContainerStack;
+        for (let i = stack.length - 1; i >= 0; i--) {
+            const { contents } = stack[i]!;
+            // further out, the last content is the container we come from
+            const before = i === stack.length - 1 ? contents : contents.slice(0, -1);
+            let last = before[before.length - 1];
+            if (last) {
+                while (last && 'contents' in last) last = last.contents[last.contents.length - 1];
+                return last as IBibleContentPhrase | undefined;
+            }
+            // only formatting can start in the middle of a line
+            const container = stack[i]!;
+            if (
+                container.type !== 'group' ||
+                ['paragraph', 'line', 'lineGroup', 'indent'].includes(container.groupType)
+            )
+                return undefined;
+        }
+        return undefined;
+    }
+
+    /** The last phrase of the current container. An empty container gets an empty phrase. */
+    getCurrentPhrase(context: ParserContext) {
         const currentContainer = getCurrentContainer(context);
         if (
             currentContainer.type === 'section' ||
@@ -1594,23 +1595,16 @@ export class OsisImporter extends BibleEngineImporter {
             let lastContent = currentContainer.contents[currentContainer.contents.length - 1];
             if (!lastContent) {
                 const containerType = (currentContainer as any).groupType || currentContainer.type;
-                if (createIfMissing) {
-                    Logger.verbose(`creating empty phrase inside ${containerType}`, context);
-                    const emptyPhrase: IBibleContentPhrase = {
-                        type: 'phrase',
-                        content: '',
-                        versionChapterNum: context.currentChapter,
-                        versionVerseNum: context.currentVerse,
-                        versionSubverseNum: context.currentSubverse,
-                    };
-                    currentContainer.contents.push(emptyPhrase);
-                    return emptyPhrase;
-                } else {
-                    throw new OsisParseError(
-                        `looking for phrase in an empty ${containerType}`,
-                        context
-                    );
-                }
+                Logger.verbose(`creating empty phrase inside ${containerType}`, context);
+                const emptyPhrase: IBibleContentPhrase = {
+                    type: 'phrase',
+                    content: '',
+                    versionChapterNum: context.currentChapter,
+                    versionVerseNum: context.currentVerse,
+                    versionSubverseNum: context.currentSubverse,
+                };
+                currentContainer.contents.push(emptyPhrase);
+                return emptyPhrase;
             }
             while (
                 lastContent &&
@@ -1623,6 +1617,28 @@ export class OsisImporter extends BibleEngineImporter {
         }
 
         return false;
+    }
+
+    private isInsideCrossReferenceNote() {
+        return this.context.hierarchicalTagStack.some(
+            (tag) =>
+                tag.name === OsisXmlNodeName.NOTE &&
+                tag.attributes.type === OsisXmlNodeType.CROSS_REFERENCE
+        );
+    }
+
+    /**
+     * Only the references of a cross reference note are kept. Formatting in it must not open groups,
+     * since these would be added to the Bible text around the note.
+     */
+    private isFormattingInCrossReferenceNote(type: TagType) {
+        return (
+            type !== OsisXmlNodeType.CROSS_REFERENCE &&
+            type !== OsisXmlNodeName.REFERENCE &&
+            type !== OsisXmlNodeName.NOTE &&
+            this.isInsideCrossReferenceNote() &&
+            !this.isInsideNoteOrIntroduction()
+        );
     }
 
     isInsideNoteOrIntroduction() {

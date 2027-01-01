@@ -295,3 +295,117 @@ test('several titles in one section element stay together', async () => {
     );
     assert.deepEqual(outline(contents), [[0, 'Heading continued', 'One.']]);
 });
+
+test('a line break without text before it is ignored', async () => {
+    const empty = {
+        'an empty paragraph': '<div type="x-p" sID="a"/> <div type="x-p" eID="a"/> <lb/> <lb/>',
+        'an empty line': '<l level="1" sID="a"/><l level="1" eID="a"/><lb/>',
+        'the start of a line': '<l level="1" sID="a"/><lb/><l level="1" eID="a"/>',
+        'the start of emphasis': '<p/><hi type="italic"><lb/></hi>',
+    };
+    for (const [name, xml] of Object.entries(empty)) {
+        const contents = await parse(
+            `<verse osisID="Gen.1.1">One.</verse><verse osisID="Gen.1.2"><p/>${xml}Two.</verse>`,
+            { autoGenMissingParagraphs: true }
+        );
+        assert.deepEqual(
+            phrases(contents).map((phrase) => [phrase.content, !!phrase.linebreak]),
+            [['One.', false], ['Two.', false]],
+            name
+        );
+    }
+    const contents = await parse('<lb/><verse osisID="Gen.1.1">One.</verse>', { autoGenMissingParagraphs: true });
+    assert.deepEqual(phrases(contents).map((phrase) => phrase.content), ['One.']);
+});
+
+test('a line break at the start of emphasis breaks the line before it', async () => {
+    const contents = await parse(
+        `<p><verse osisID="Gen.1.1">One<hi type="italic"><lb/>two</hi></verse></p>`
+    );
+    assert.deepEqual(
+        phrases(contents).map((phrase) => [phrase.content, !!phrase.linebreak]),
+        [['One', true], ['two', false]]
+    );
+});
+
+const crossReferenceNote = (key, ...refs) =>
+    `<note n="${key}" type="crossReference">${refs
+        .map((ref) => `<reference osisRef="${ref}">${ref}</reference>`)
+        .join('; ')}</note>`;
+const references = (item) => (item.crossReferences || []).map((ref) => `${ref.key || ''} ${ref.label}`.trim());
+
+test('cross references stay in the verse they open', async () => {
+    const contents = await parse(
+        `<verse osisID="Gen.1.1"><p/>${crossReferenceNote('a', 'Gen.2.1')}One.</verse>` +
+            `<verse osisID="Gen.1.2">${crossReferenceNote('b', 'Gen.2.2', 'Gen.2.3')}Two.${crossReferenceNote('c', 'Gen.2.4')}</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    assert.deepEqual(
+        phrases(contents)
+            .filter((phrase) => phrase.content || phrase.crossReferences)
+            .map((phrase) => [phrase.versionVerseNum, phrase.content, references(phrase)]),
+        [
+            [1, '', ['a Gen.2.1']],
+            [1, 'One.', []],
+            [2, '', ['b Gen.2.2', 'b Gen.2.3']],
+            [2, 'Two.', ['c Gen.2.4']],
+        ]
+    );
+});
+
+test('cross references are added to those already on the phrase or section', async () => {
+    const parallel = (ref) => `<title type="parallel">(<reference osisRef="${ref}">${ref}</reference>)</title>`;
+    const contents = await parse(
+        `<div type="section"><title>Heading</title>${parallel('Gen.2.1')}${parallel('Gen.2.2')}` +
+            `<title type="parallel">Genesis 2:3</title>` +
+            `<p><verse osisID="Gen.1.1">One.${crossReferenceNote('a', 'Gen.3.1')}${crossReferenceNote('b', 'Gen.3.2')}</verse></p></div>`
+    );
+    assert.deepEqual(references(contents[0]), ['Gen.2.1', 'Gen.2.2', 'Genesis 2:3']);
+    assert.deepEqual(references(phrases(contents)[0]), ['a Gen.3.1', 'b Gen.3.2']);
+});
+
+test('parallels in a book without sections start a section without a title', async () => {
+    const parallel = (ref) => `<title type="parallel"><reference osisRef="${ref}">${ref}</reference></title>`;
+    const contents = await parse(
+        `<p/><verse osisID="Gen.1.1">Title. ${parallel('Gen.2.1')} ${parallel('Gen.2.2')}<p/>One.</verse>`,
+        { autoGenMissingParagraphs: true }
+    );
+    assert.deepEqual(outline(contents), [[0, undefined, 'One.']]);
+    const section = contents.find((item) => item.type === 'section');
+    assert.deepEqual(references(section), ['Gen.2.1', 'Gen.2.2']);
+});
+
+test('cross references before the phrase are kept for the next one', async () => {
+    const contents = await parse(
+        `<p><verse osisID="Gen.1.1">One ${crossReferenceNote('a', 'Gen.2.1')}two.</verse></p>`,
+        { versionMeta: { uid: 'TEST', chapterVerseSeparator: ':', crossRefBeforePhrase: true } }
+    );
+    assert.deepEqual(phrases(contents).map(references), [[], ['a Gen.2.1']]);
+});
+
+test('formatted words in a cross reference note stay out of the Bible text', async () => {
+    const contents = await parse(
+        `<p><verse osisID="Gen.1.1">One <note n="a" type="crossReference">or <hi type="italic">uno</hi><lb/> ` +
+            `see <reference osisRef="Gen.2.1"><hi type="bold">verse 1</hi></reference> <w lemma="strong:H0001">too</w></note>two.</verse></p>`
+    );
+    assert.deepEqual(
+        phrases(contents).map((phrase) => [phrase.content, references(phrase), !!phrase.linebreak, phrase.strongs]),
+        [
+            ['One', ['a verse 1'], false, undefined],
+            ['two.', [], false, undefined],
+        ]
+    );
+    assert.equal(groups(contents, 'emphasis').length, 0);
+});
+
+test('a note or cross reference that opens a book gets a paragraph', async () => {
+    for (const note of ['<note n="a" type="explanation">A note.</note>', crossReferenceNote('a', 'Gen.2.1')]) {
+        const contents = await parse(`${note} Title <verse osisID="Gen.1.1"><p/>One.</verse>`, {
+            autoGenMissingParagraphs: true,
+        });
+        assert.ok(contents.every((item) => item.groupType === 'paragraph'));
+        const [opening] = phrases(contents);
+        assert.equal(opening.content, '');
+        assert.equal((opening.notes || opening.crossReferences).length, 1);
+    }
+});
