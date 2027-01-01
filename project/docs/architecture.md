@@ -37,7 +37,8 @@ isolated in-memory SQLite database with the shipped migrations and Node
 `node:sqlite` (Node 22.16+ or 24+); no external database is required.
 
 `yarn test:sword-osis` builds the same packages and tests the SWORD reader against a
-synthetic zText module generated in the test (block decompression, chapter intros,
+synthetic zText module generated in the test (block decompression, chapters that span
+blocks, chapter intros,
 32-bit index values, JSword-format and unknown versifications) plus OSIS parser
 structure: empty `<w>`/`<hi/>`, milestone lines and paragraph nesting.
 `yarn test:sqlite-import` imports a book into in-memory SQLite the way a caller without

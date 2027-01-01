@@ -21,6 +21,9 @@
 - Reject unknown versifications instead of reading them as KJV, and allow registering
   custom ones, including JSword's JSON format (`VerseScheme` is exported).
 - Read 32-bit SWORD index values correctly (the highest byte was scaled by 2^20).
+- Read each SWORD verse from its own compressed block. Verses were read from the block of the
+  chapter's first verse, which truncated or replaced text where a chapter continues in the
+  next block or its first verse is empty.
 - Add `importers/scripts/buildMobileDatabases.mts`. Verified by importing 15 local SWORD
   modules: 9 (KJV, ChiUn, ChiUns, ESV_th, OSHB, THOT, SBLG_th and both ABP modules) match their
   source verse for verse and every chapter loads; the other 6 fail identically with or without

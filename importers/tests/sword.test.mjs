@@ -32,8 +32,9 @@ VerseScheme.registerVersification(tiny.name, tiny.versification);
 
 /**
  * Builds a zipped zText module (BlockType=BOOK, CompressType=ZIP) for `v11n`. `books` maps an
- * OSIS book id to `{ chapters: [{ intro, verses: [text, ...] }] }`; each book is one compressed
- * block holding every chapter's intro followed by its verses, as SWORD stores them.
+ * OSIS book id to `{ chapters: [{ intro, verses: [text, ...], newBlockAt }] }`; each book is one
+ * compressed block holding every chapter's intro followed by its verses, as SWORD stores them,
+ * unless a chapter's `newBlockAt` names a verse from which the book continues in another block.
  */
 async function buildModule(v11n, books, { name = 'Synthetic', confVersification = v11n } = {}) {
     const bookCount = VerseScheme.getBooksInOT(v11n) + VerseScheme.getBooksInNT(v11n);
@@ -53,7 +54,6 @@ async function buildModule(v11n, books, { name = 'Synthetic', confVersification 
         const book = VerseScheme.getBook(b, v11n);
         const testament = b < VerseScheme.getBooksInOT(v11n) ? testaments.ot : testaments.nt;
         const content = books[book.abbrev];
-        const blockNumber = testament.blocks.length;
         let text = '';
         for (let c = 1; c <= book.maxChapter; c++) {
             const chapter = content?.chapters[c - 1];
@@ -61,9 +61,13 @@ async function buildModule(v11n, books, { name = 'Synthetic', confVersification 
             const verseCount = VerseScheme.getVersesInChapter(b, c, v11n);
             for (let v = 1; v <= verseCount; v++) {
                 const verseText = chapter?.verses[v - 1];
+                if (chapter?.newBlockAt === v) {
+                    testament.blocks.push(Buffer.from(text));
+                    text = '';
+                }
                 if (verseText) {
                     const bytes = Buffer.byteLength(verseText);
-                    testament.index.push(entry(blockNumber, Buffer.byteLength(text), bytes));
+                    testament.index.push(entry(testament.blocks.length, Buffer.byteLength(text), bytes));
                     text += verseText;
                 } else testament.index.push(entry());
             }
@@ -191,6 +195,42 @@ test("each chapter's own heading is kept, without book-level content, milestones
     assert.ok(!/<chapter [^>]*\bsID=/.test(gen), 'module chapter start milestones dropped');
     assert.ok(!/<div [^>]*type="book"[^>]*\bsID=/.test(gen), 'module book start milestone dropped');
     assert.match(module.getSingleXMLDocumentForBook('Exod'), /<title>Exodus Heading<\/title>/);
+});
+
+test('a chapter that continues in another compressed block is read whole', async () => {
+    const zip = await buildModule('tiny', {
+        Gen: {
+            chapters: [
+                { verses: ['First block.', 'Second block, which is longer.'], newBlockAt: 2 },
+                { intro: '<title>Next Heading</title>', verses: ['Next chapter.'] },
+            ],
+        },
+    });
+    const gen = new SwordModule(ModuleIndex.fromNodeBuffer(zip)).getSingleXMLDocumentForBook('Gen');
+    assert.match(gen, /osisID="Gen\.1\.1">First block\.<\/verse>/);
+    assert.match(gen, /osisID="Gen\.1\.2">Second block, which is longer\.<\/verse>/);
+    assert.match(gen, /osisID="Gen\.2"><title>Next Heading<\/title><verse osisID="Gen\.2\.1">Next chapter\./);
+});
+
+test('empty verses at the edges of a chapter do not displace its text', async () => {
+    const zip = await buildModule('tiny', {
+        Gen: { chapters: [{ verses: ['Genesis.', undefined] }, { verses: ['Two.'] }] },
+        Exod: { chapters: [{ verses: ['Exodus.'] }] },
+    });
+    const xml = new SwordModule(ModuleIndex.fromNodeBuffer(zip)).getSingleXMLDocumentForBook('Gen');
+    assert.match(xml, /<chapter osisID="Gen\.2"><verse osisID="Gen\.2\.1">Two\./);
+
+    // first verse empty, in a book that is not stored in block 0
+    const shifted = VerseScheme.parseJswordVersification(
+        TINY_V11N.replace('"Tiny"', '"Tiny2"').replace('// Exodus\n        1,', '2,')
+    );
+    VerseScheme.registerVersification(shifted.name, shifted.versification);
+    const second = await buildModule('tiny2', {
+        Gen: { chapters: [{ verses: ['Genesis.', 'More.'] }] },
+        Exod: { chapters: [{ intro: '<title>Heading</title>', verses: [undefined, 'Verse two.'] }] },
+    });
+    const exod = new SwordModule(ModuleIndex.fromNodeBuffer(second)).getSingleXMLDocumentForBook('Exod');
+    assert.match(exod, /osisID="Exod\.1"><title>Heading<\/title><verse[^>]*><\/verse><verse[^>]*>Verse two\./);
 });
 
 test('32-bit values in the module index keep their highest byte', () => {
