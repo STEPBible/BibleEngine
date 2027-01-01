@@ -92,7 +92,8 @@ function comparePhraseIdsByVersionNumbering(
     if (phraseVersionNumberA.subverse !== phraseVersionNumberB.subverse)
         return phraseVersionNumberA.subverse - phraseVersionNumberB.subverse;
 
-    return phraseVersionNumberA.phraseNum - phraseVersionNumberB.phraseNum;
+    // within a verse phrases are ordered by id (a long verse has each `phraseNum` more than once)
+    return phraseIdA - phraseIdB;
 }
 
 function isVersionPhraseAfter(

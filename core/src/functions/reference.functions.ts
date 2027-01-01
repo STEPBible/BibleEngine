@@ -103,12 +103,39 @@ export const generateNormalizedRangeFromVersionRange = (
  * encodes a bible phrase reference object into an integer to use in database operations
  */
 export const generatePhraseId = (reference: IBiblePhraseRef): number => {
+    // a longer number would shift all other digits, i.e. move the phrase to another book
+    if (reference.phraseNum && reference.phraseNum > MAX_PHRASE_NUMBER)
+        throw new Error(
+            `can't generate phrase id: phrase number ${reference.phraseNum} is higher than ${MAX_PHRASE_NUMBER}`
+        );
     let refId = '' + generateReferenceId(reference);
     if (reference.versionId) refId += '' + pad(reference.versionId, 3);
     else refId += '000';
     if (reference.phraseNum) refId += '' + pad(reference.phraseNum, 2);
     else refId += '00';
     return +refId;
+};
+
+/**
+ * Phrase ids only have room for `MAX_PHRASE_NUMBER` phrases per subverse. This continues the phrases
+ * of a longer (sub)verse in the normalized subverses after it, which keeps the phrases in order and
+ * within their verse. The version numbers of a phrase are not affected.
+ * @param reference a reference with a running `phraseNum` that starts at 1 and has no upper limit
+ */
+export const wrapPhraseNumber = <
+    T extends IBiblePhraseRef & { phraseNum: number; normalizedSubverseNum: number }
+>(
+    reference: T
+): T => {
+    if (reference.phraseNum <= MAX_PHRASE_NUMBER) return reference;
+    const index = reference.phraseNum - 1;
+    const normalizedSubverseNum =
+        reference.normalizedSubverseNum + Math.floor(index / MAX_PHRASE_NUMBER);
+    if (normalizedSubverseNum > MAX_SUBVERSE_NUMBER)
+        throw new Error(
+            `too many phrases in ${reference.bookOsisId} ${reference.normalizedChapterNum}:${reference.normalizedVerseNum}`
+        );
+    return { ...reference, normalizedSubverseNum, phraseNum: (index % MAX_PHRASE_NUMBER) + 1 };
 };
 
 /**

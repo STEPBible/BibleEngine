@@ -32,6 +32,7 @@ import {
     isReferenceNormalized,
     MAX_SUBVERSE_NUMBER,
     parsePhraseId,
+    wrapPhraseNumber,
     parseReferenceId,
 } from './functions/reference.functions.js';
 import {
@@ -1451,6 +1452,8 @@ export class BibleEngine {
             noteStack: Insertable<BibleNote>[];
             crossRefStack: Insertable<BibleCrossReference>[];
             usedRefIds: Set<number>;
+            /** the last subverse that was added to hold the phrases of a long verse */
+            currentContinuedRefId?: number;
             currentVersionChapter: number;
             currentVersionVerse: number;
             currentVersionSubverse?: number;
@@ -1788,7 +1791,7 @@ export class BibleEngine {
                     );
 
                 // we are using a phraseStack to improve performance when adding to the database
-                const phraseRef: Required<IBiblePhraseRef> = {
+                const phraseRef: Required<IBiblePhraseRef> = wrapPhraseNumber({
                     isNormalized: true,
                     bookOsisId: book.osisId,
                     normalizedChapterNum:
@@ -1798,7 +1801,21 @@ export class BibleEngine {
                         globalState.currentNormalizedReference.normalizedSubverseNum,
                     versionId: book.versionId,
                     phraseNum: globalState.currentPhraseNum,
-                };
+                });
+                if (
+                    phraseRef.normalizedSubverseNum !==
+                    globalState.currentNormalizedReference.normalizedSubverseNum
+                ) {
+                    const continuedRefId = generateReferenceId(phraseRef);
+                    if (continuedRefId !== globalState.currentContinuedRefId) {
+                        if (globalState.usedRefIds.has(continuedRefId))
+                            throw new Error(
+                                `can't continue a long verse in ${continuedRefId}: reference is already used`
+                            );
+                        globalState.usedRefIds.add(continuedRefId);
+                        globalState.currentContinuedRefId = continuedRefId;
+                    }
+                }
                 const phraseId = generatePhraseId(phraseRef);
                 if (
                     (firstPhraseId && phraseId < firstPhraseId) ||
